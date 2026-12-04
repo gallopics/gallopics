@@ -8,7 +8,7 @@ export function PhotoHeader({ photo }: { photo: Photo }) {
   return (
     <div className="mb-4 flex items-start gap-4">
       <img
-        src={photo.url}
+        src={photo.url || undefined}
         alt=""
         className="size-20 rounded-lg bg-muted object-cover"
       />

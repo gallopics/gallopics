@@ -32,15 +32,9 @@ export function resolveApiAssetUrl(path: string | null | undefined) {
   return new URL(path, getApiBaseUrl()).toString()
 }
 
-/** A photo's watermarked preview, also while an older API omits preview_url */
-export function getApiPhotoPreviewUrl(
-  photo: Pick<ApiPhoto, "id" | "preview_url">
-) {
-  return (
-    resolveApiAssetUrl(
-      photo.preview_url || `/api/v1/photographer/photos/${photo.id}/preview`
-    ) ?? ""
-  )
+/** A photo's watermarked preview; empty while the photo has no image */
+export function getApiPhotoPreviewUrl(photo: Pick<ApiPhoto, "preview_url">) {
+  return resolveApiAssetUrl(photo.preview_url) ?? ""
 }
 
 function resolveApiDownloadUrl(url: string) {
@@ -686,9 +680,9 @@ export interface ApiPhoto {
   match_confidence?: "high" | "medium" | "low" | "none" | string | null
   match_delta_seconds?: number | null
   match_source?: string | null
-  /** Watermarked preview and small thumbnail; originals are never public */
-  preview_url: string
-  thumbnail_url: string
+  /** Watermarked preview and small thumbnail, null while the photo has no image; originals are never public */
+  preview_url: string | null
+  thumbnail_url: string | null
   /** Only in the photographer's own photo lists */
   file_name?: string | null
   /** Only in the photographer's own photo lists; null = Uncategorised */
