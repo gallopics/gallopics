@@ -167,7 +167,7 @@ function ManageHighlightsForm({
                   )}
                 >
                   <img
-                    src={photo.url}
+                    src={photo.url || undefined}
                     alt=""
                     loading="lazy"
                     className={cn(

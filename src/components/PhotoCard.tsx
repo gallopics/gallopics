@@ -168,7 +168,7 @@ export function PhotoCard({
         }}
       >
         <WatermarkedThumbnail
-          src={photo.src}
+          src={photo.src || undefined}
           alt={
             [photo.rider, photo.horse].filter(Boolean).join(" on ") ||
             "Event photo"
