@@ -173,6 +173,8 @@ export function PhotoCard({
             [photo.rider, photo.horse].filter(Boolean).join(" on ") ||
             "Event photo"
           }
+          loading="lazy"
+          decoding="async"
           onLoad={() => setIsLoaded(true)}
           className={cn(
             // Tailwind v4 `scale-*` sets `scale`, not `transform`
