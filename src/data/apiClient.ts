@@ -1,4 +1,5 @@
 import type { ApiPhotoPrices, OwnPhotoPrices } from "@/constants/qualityTiers"
+import type { ApiEvent as EventDetail } from "@/data/eventsApi"
 
 const SERVER_API_BASE_URL = "http://82.96.43.103:8081"
 
@@ -607,6 +608,14 @@ export const api = {
     request<AdminPhotographer>(
       `/api/v1/admin/photographers/${encodeURIComponent(photographerId)}`,
       { method: "PATCH", body: JSON.stringify({ status }), auth: true }
+    ),
+
+  /** Admin: make one of the event's public photos its cover; `null` removes the cover */
+  setEventCover: (eventId: string, photoId: string | null) =>
+    // The same event the detail endpoint returns, so it can go straight into that cache
+    request<EventDetail>(
+      `/api/v1/admin/events/${encodeURIComponent(eventId)}/cover`,
+      { method: "PUT", body: JSON.stringify({ photo_id: photoId }), auth: true }
     ),
 
   /** The signed-in photographer's sales, newest first */
