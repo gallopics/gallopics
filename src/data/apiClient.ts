@@ -543,16 +543,26 @@ export const api = {
     eventId: string,
     page?: number,
     pageSize?: number,
-    classId?: string
+    filters: ApiGalleryFilters = {},
+    before?: ApiGalleryCursor
   ) => {
     const params = new URLSearchParams()
     if (page) params.set("page", String(page))
     if (pageSize) params.set("page_size", String(pageSize))
-    if (classId) params.set("class_id", classId)
+    if (filters.className) params.set("class_name", filters.className)
+    if (filters.q) params.set("q", filters.q)
+    if (before) {
+      params.set("before_created_at", before.createdAt)
+      params.set("before_id", before.id)
+    }
     return request<PaginatedResponse<ApiPhoto>>(
       `/api/v1/events/${eventId}/gallery?${params.toString()}`
     )
   },
+
+  /** Totals and filter options of an event's public gallery */
+  getEventGallerySummary: (eventId: string) =>
+    request<ApiGallerySummary>(`/api/v1/events/${eventId}/gallery/summary`),
 
   searchGallery: (
     eventId: string,
@@ -705,4 +715,29 @@ export interface PaginatedResponse<T> {
   total: number
   page: number
   page_size: number
+}
+
+/** Gallery filters: a class name, and text in a rider or horse name */
+export interface ApiGalleryFilters {
+  className?: string
+  q?: string
+}
+
+/** The last photo loaded: the next gallery page starts after it */
+export interface ApiGalleryCursor {
+  createdAt: string
+  id: string
+}
+
+export interface ApiGalleryNameOption {
+  name: string
+  /** The horse on the rider's newest photo, or the rider on the horse's */
+  partner: string | null
+}
+
+export interface ApiGallerySummary {
+  total: number
+  riders: ApiGalleryNameOption[]
+  horses: ApiGalleryNameOption[]
+  classes: { name: string; count: number }[]
 }
