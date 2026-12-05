@@ -71,6 +71,8 @@ export interface ApiEvent {
   photoCount?: number | null
   photosCount?: number | null
   publishedPhotoCount?: number | null
+  /** The admin's cover photo; `cover_image` is its preview while it is public */
+  cover_photo_id?: string | null
   cover_image?: string | null
   coverImage?: string | null
   logo_url?: string | null

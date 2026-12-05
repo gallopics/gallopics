@@ -1,24 +1,45 @@
 import { useMemo, useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router"
-import { useQuery } from "@tanstack/react-query"
-import { AlertCircle, ArrowLeft, ImageOff, Info } from "lucide-react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  AlertCircle,
+  ArrowLeft,
+  ImageMinus,
+  ImageOff,
+  ImageUp,
+  Info,
+  MoreHorizontal,
+} from "lucide-react"
 
+import { notify } from "@/lib/notify"
 import { plural } from "@/lib/plural"
-import { ApiError } from "@/data/apiClient"
+import { api, ApiError } from "@/data/apiClient"
 import { mapApiEventToEventData, mapApiPhotoToPhoto } from "@/data/eventsApi"
 import {
   eventAllPhotosQueryOptions,
+  eventKeys,
   eventQueryOptions,
 } from "@/data/queries/events"
 import { pgEventQueryOptions } from "@/data/queries/photographer"
 import type { Photo } from "@/types"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Skeleton } from "@/components/ui/skeleton"
 import { EmptyState } from "@/components/EmptyState"
 import { FilterBar, ResetFiltersButton } from "@/components/FilterBar"
 import { ActionCluster } from "@/components/HeaderActions"
 import { ModernDropdown } from "@/components/ModernDropdown"
-import { PhotoCard, PhotoCardSkeleton } from "@/components/PhotoCard"
+import {
+  GlassButton,
+  PhotoCard,
+  PhotoCardSkeleton,
+} from "@/components/PhotoCard"
 import { PhotoPreviewDialog } from "@/components/PhotoPreviewDialog"
 import { SearchInput } from "@/components/SearchInput"
 import { TitleHeader } from "@/components/TitleHeader"
@@ -41,11 +62,13 @@ const matchesPhotoSearch = (photo: Photo, term: string) =>
 
 /**
  * An event as admins see it: every public photo of every photographer, read
- * only. Photographers manage their own photos on the studio's event page.
+ * only except for choosing the event's cover photo. Photographers manage
+ * their own photos on the studio's event page.
  */
 export function AdminEventDetail() {
   const { eventId = "" } = useParams<{ eventId: string }>()
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const location = useLocation()
   const fromTab = (location.state as { fromTab?: string } | null)?.fromTab
 
@@ -67,6 +90,22 @@ export function AdminEventDetail() {
   const photosQuery = useQuery({
     ...eventAllPhotosQueryOptions(eventId),
     enabled: !!event,
+  })
+
+  const coverPhotoId = apiEvent?.cover_photo_id ?? null
+  const saveCover = useMutation({
+    mutationFn: (photoId: string | null) => api.setEventCover(eventId, photoId),
+    onSuccess: (updated, photoId) => {
+      // The event page (and this page) read the detail; the home page cards the lists
+      queryClient.setQueryData(eventKeys.detail(eventId), updated)
+      notify(photoId ? "Cover photo set" : "Cover photo removed", "success")
+      return queryClient.invalidateQueries({ queryKey: eventKeys.lists() })
+    },
+    onError: (err) =>
+      notify(
+        err instanceof Error ? err.message : "Could not change the cover photo",
+        "error"
+      ),
   })
 
   const photos = useMemo(() => {
@@ -223,15 +262,56 @@ export function AdminEventDetail() {
           />
         ) : (
           <div className={photoGridClass}>
-            {visiblePhotos.map((photo) => (
-              <PhotoCard
-                key={photo.id}
-                photo={photo}
-                onClick={setPreviewPhoto}
-                showCartActions={false}
-                showShareActions={false}
-              />
-            ))}
+            {visiblePhotos.map((photo) => {
+              const isCover = photo.id === coverPhotoId
+              return (
+                <div key={photo.id} className="group/cover relative">
+                  <PhotoCard
+                    photo={photo}
+                    onClick={setPreviewPhoto}
+                    showCartActions={false}
+                    showShareActions={false}
+                  />
+                  {isCover && (
+                    <Badge className="pointer-events-none absolute top-3 left-3 z-30">
+                      Cover
+                    </Badge>
+                  )}
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      render={
+                        <GlassButton
+                          title="Photo actions"
+                          aria-label="Photo actions"
+                          disabled={saveCover.isPending}
+                          // On hover/focus or while open; always on touch screens, which have no hover
+                          className="absolute top-3 right-3 z-30 opacity-0 transition-opacity group-hover/cover:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100"
+                        />
+                      }
+                    >
+                      <MoreHorizontal />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-44">
+                      {isCover ? (
+                        <DropdownMenuItem
+                          onClick={() => saveCover.mutate(null)}
+                        >
+                          <ImageMinus />
+                          Remove cover
+                        </DropdownMenuItem>
+                      ) : (
+                        <DropdownMenuItem
+                          onClick={() => saveCover.mutate(photo.id)}
+                        >
+                          <ImageUp />
+                          Set as cover
+                        </DropdownMenuItem>
+                      )}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              )
+            })}
           </div>
         )}
       </div>
