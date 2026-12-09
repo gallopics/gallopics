@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react"
-import { useNavigate, useSearchParams } from "react-router"
+import { useNavigate } from "react-router"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Check, CircleAlert } from "lucide-react"
 
 import { QUALITY_TIERS } from "@/constants/qualityTiers"
+import { getCheckoutSessionId } from "@/lib/checkoutSession"
 import { useCart } from "@/context/CartContext"
 import { api, type CheckoutOrder } from "@/data/apiClient"
 import { checkoutOrderQueryOptions } from "@/data/queries/checkout"
@@ -23,8 +24,8 @@ type OrderItem = CheckoutOrder["items"][number]
 /** Where Stripe Checkout sends the buyer after paying: confirmation + downloads */
 export function CheckoutSuccess() {
   const navigate = useNavigate()
-  const [searchParams] = useSearchParams()
-  const sessionId = searchParams.get("session_id")
+  // Stripe's return is a full page load: main.tsx moved the id from the address to this tab
+  const [sessionId] = useState(getCheckoutSessionId)
   const { cart, removeFromCart } = useCart()
 
   // Ask again every 2s while the payment is still pending, up to MAX_POLLS answers
