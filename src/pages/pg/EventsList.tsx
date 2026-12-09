@@ -7,6 +7,7 @@ import {
   CalendarPlus,
   CalendarX2,
   Check,
+  Download,
   Mail,
   ShieldCheck,
   User,
@@ -19,9 +20,14 @@ import { usePhotoEvents } from "@/hooks/useWorkspaceData"
 import { useAuth } from "@/context/AuthContext"
 import type { PgEvent, Photo } from "@/context/PhotographerContext"
 import { useWorkspace } from "@/context/WorkspaceContext"
-import { api, ApiError, type ApiEvent } from "@/data/apiClient"
+import {
+  api,
+  ApiError,
+  type ApiEvent,
+  type ApiImportedEvent,
+} from "@/data/apiClient"
 import { mapApiEventToEventData } from "@/data/eventsApi"
-import { eventsListQueryOptions } from "@/data/queries/events"
+import { eventKeys, eventsListQueryOptions } from "@/data/queries/events"
 import {
   bookingsQueryOptions,
   myPhotosQueryOptions,
@@ -48,6 +54,7 @@ import { FilterBar, ResetFiltersButton } from "@/components/FilterBar"
 import { SearchInput } from "@/components/SearchInput"
 import { TitleHeader } from "@/components/TitleHeader"
 import { WorkspaceTabs } from "@/components/WorkspaceTabs"
+import { ImportEquipeShowDialog } from "@/pages/pg/components/ImportEquipeShowDialog"
 import {
   PgEventCard,
   PgEventCardSkeleton,
@@ -168,6 +175,8 @@ export function EventsList() {
   // name doesn't vanish during the close animation.
   const [reminderOpen, setReminderOpen] = useState(false)
   const [reminderEvent, setReminderEvent] = useState<PgEvent | null>(null)
+  // Admin: add an Equipe show by link or id (older shows the sync doesn't see)
+  const [importOpen, setImportOpen] = useState(false)
 
   const canLoadEvents = isClerkLoaded && !!isSignedIn && isAuthProfileLoaded
   const loadsPhotographerEvents = !isAdmin && canLoadEvents
@@ -408,6 +417,19 @@ export function EventsList() {
     }
   }
 
+  const handleShowImported = (imported: ApiImportedEvent) => {
+    toast.add({
+      title: `${imported.created ? "Imported" : "Updated"} “${imported.name}”`,
+      type: "success",
+      actionProps: {
+        children: "Open",
+        onClick: () => handleNavigateToEvent(imported.id),
+      },
+    })
+    // The lists are filtered and sorted on the server, so they are loaded again
+    void queryClient.invalidateQueries({ queryKey: eventKeys.lists() })
+  }
+
   const handleNavigateToEvent = (eventId: string) => {
     const basePath = isAdmin ? "/admin" : "/pg"
     navigate(`${basePath}/events/${eventId}`, { state: { fromTab: view } })
@@ -471,8 +493,9 @@ export function EventsList() {
       const photographer = event.assignedPhotographers?.[0]
       const showsApplications = view !== "past"
       // develop: the actions menu (edit, archive, delete) is hidden: no API for it yet
+      // Phones: Photos above Open, so the row fits 375px
       return (
-        <div className="flex items-center justify-end">
+        <div className="flex items-center justify-end max-sm:flex-col max-sm:items-end max-sm:gap-2">
           <div className="flex flex-col items-start rounded-lg bg-muted px-3.5 py-1.5 text-muted-foreground">
             <span className="text-[0.65rem] leading-[1.2] font-semibold opacity-80">
               Photos
@@ -486,7 +509,7 @@ export function EventsList() {
             <>
               <Separator
                 orientation="vertical"
-                className="mx-5 h-8 data-vertical:self-center"
+                className="mx-5 h-8 max-sm:hidden data-vertical:self-center"
               />
               <div className="flex shrink-0 items-center gap-3">
                 {showsApplications && (
@@ -566,6 +589,18 @@ export function EventsList() {
           variant="workspace"
           title="Events"
           className="border-b-0 pb-5"
+          rightContent={
+            isAdmin ? (
+              <Button
+                variant="outline"
+                size="md"
+                onClick={() => setImportOpen(true)}
+              >
+                <Download />
+                Import from Equipe
+              </Button>
+            ) : undefined
+          }
         />
         <div className="container">
           <WorkspaceTabs
@@ -638,7 +673,7 @@ export function EventsList() {
                     "mb-3 grid cursor-pointer items-center gap-8 rounded-xl border bg-card px-5 py-4 transition-all duration-200 outline-none hover:-translate-y-px hover:border-[#d1d1d1] hover:shadow-[0_4px_12px_rgba(0,0,0,0.04)] focus-visible:ring-4 focus-visible:ring-ring/12",
                     isPhotographerApiEventView
                       ? "grid-cols-[1fr_auto]"
-                      : "grid-cols-[56px_1fr_auto]",
+                      : "grid-cols-[56px_1fr_auto] max-sm:gap-4",
                     isApplied && "bg-muted"
                   )}
                 >
@@ -651,7 +686,7 @@ export function EventsList() {
                       />
                     </div>
                   )}
-                  <div>
+                  <div className="min-w-0 wrap-break-word">
                     <div className="text-xs leading-normal font-medium tracking-[0.5px] text-[#888] uppercase">
                       {event.dateRange}
                     </div>
@@ -739,6 +774,14 @@ export function EventsList() {
         confirmLabel="Cancel booking"
         cancelLabel="Keep booking"
       />
+
+      {isAdmin && (
+        <ImportEquipeShowDialog
+          open={importOpen}
+          onOpenChange={setImportOpen}
+          onImported={handleShowImported}
+        />
+      )}
 
       <BookingReminderDialog
         open={reminderOpen}
