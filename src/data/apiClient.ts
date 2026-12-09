@@ -85,6 +85,12 @@ export interface ApiPhotographer {
   updated_at: string
 }
 
+/** A photographer's public profile: the API leaves out phone and user id */
+export type ApiPublicPhotographer = Omit<ApiPhotographer, "user_id" | "phone">
+
+/** An admin's Equipe import: created is false when it updated a show already on the site */
+export type ApiImportedEvent = ApiEvent & { created: boolean }
+
 export interface ApiEvent {
   id: string
   tdb_id?: string | null
@@ -276,6 +282,27 @@ export class ApiError extends Error {
   }
 }
 
+/** The Authorization header for the signed-in user's Clerk session */
+async function bearerAuthorization(): Promise<string> {
+  const token = await getSessionToken()
+  if (!token) {
+    throw new ApiError(401, "No active Clerk session token was available.")
+  }
+  return `Bearer ${token}`
+}
+
+/** An error response as an ApiError with the API's message (its "detail") */
+async function apiErrorFrom(response: Response): Promise<ApiError> {
+  let message = `Request failed: ${response.status}`
+  try {
+    const body = await response.json()
+    message = body.detail || body.message || message
+  } catch {
+    // Keep the status-based message for non-JSON errors.
+  }
+  return new ApiError(response.status, message)
+}
+
 async function request<T>(
   path: string,
   options: ApiRequestInit = {}
@@ -298,11 +325,7 @@ async function request<T>(
   }
 
   if (auth) {
-    const token = await getSessionToken()
-    if (!token) {
-      throw new ApiError(401, "No active Clerk session token was available.")
-    }
-    headers.set("Authorization", `Bearer ${token}`)
+    headers.set("Authorization", await bearerAuthorization())
   }
 
   const url = new URL(path, getApiBaseUrl())
@@ -319,14 +342,7 @@ async function request<T>(
       })
 
       if (!response.ok) {
-        let message = `Request failed: ${response.status}`
-        try {
-          const body = await response.json()
-          message = body.detail || body.message || message
-        } catch {
-          // Keep the status-based message for non-JSON errors.
-        }
-        throw new ApiError(response.status, message)
+        throw await apiErrorFrom(response)
       }
 
       if (response.status === 204) {
@@ -356,6 +372,55 @@ async function request<T>(
   }
 
   throw new Error(`Could not reach the API: ${url.toString()}`)
+}
+
+/** The file name in a Content-Disposition header (filename*= first), if any */
+function fileNameFromDisposition(header: string | null): string | null {
+  if (!header) return null
+  const encoded = header.match(/filename\*\s*=\s*utf-8''([^;]+)/i)?.[1]
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded.trim())
+    } catch {
+      // Badly encoded: try the plain name
+    }
+  }
+  return (
+    header.match(/filename\s*=\s*"([^"]*)"/i)?.[1] ??
+    header.match(/filename\s*=\s*([^;]+)/i)?.[1]?.trim() ??
+    null
+  )
+}
+
+/**
+ * A file that needs the session token, so it can't be a plain link: the whole
+ * body as a Blob, plus the server's file name. No timeout, since originals can
+ * be large on a slow connection.
+ */
+async function requestFile(
+  path: string
+): Promise<{ blob: Blob; fileName: string | null }> {
+  const authorization = await bearerAuthorization()
+
+  let response: Response
+  try {
+    response = await fetch(new URL(path, getApiBaseUrl()), {
+      headers: { Authorization: authorization },
+    })
+  } catch {
+    throw new Error("Could not reach the server. Check your connection.")
+  }
+  if (!response.ok) {
+    throw await apiErrorFrom(response)
+  }
+
+  return {
+    blob: await response.blob(),
+    // Only readable cross-origin if the API exposes the header; callers fall back
+    fileName: fileNameFromDisposition(
+      response.headers.get("Content-Disposition")
+    ),
+  }
 }
 
 export const api = {
@@ -390,7 +455,7 @@ export const api = {
     })
   },
   getPublicPhotographer: (slugOrId: string) =>
-    request<ApiPhotographer>(
+    request<ApiPublicPhotographer>(
       `/api/v1/photographers/${encodeURIComponent(slugOrId)}`
     ),
   getMyHighlights: () =>
@@ -616,6 +681,23 @@ export const api = {
     request<EventDetail>(
       `/api/v1/admin/events/${encodeURIComponent(eventId)}/cover`,
       { method: "PUT", body: JSON.stringify({ photo_id: photoId }), auth: true }
+    ),
+
+  /**
+   * Admin: add (or update) one Equipe show by its id, e.g. an older show the
+   * nightly sync doesn't see. Calls Equipe, so it can take a few seconds.
+   */
+  importEquipeShow: (showId: string) =>
+    request<ApiImportedEvent>(
+      `/api/v1/admin/equipe/shows/${encodeURIComponent(showId)}/import`,
+      // The API gives Equipe up to 40 s (retries included), so it always answers first
+      { method: "POST", auth: true, timeoutMs: 60000 }
+    ),
+
+  /** The signed-in photographer's own uploaded file, unwatermarked and unchanged */
+  downloadMyOriginal: (photoId: string) =>
+    requestFile(
+      `/api/v1/photographer/photos/${encodeURIComponent(photoId)}/original`
     ),
 
   /** The signed-in photographer's sales, newest first */
