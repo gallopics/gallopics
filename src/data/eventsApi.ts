@@ -9,7 +9,12 @@ import type {
   Meeting,
   Photo,
 } from "../types"
-import { ApiError, getApiBaseUrl, resolveApiAssetUrl } from "./apiClient"
+import {
+  ApiError,
+  getApiBaseUrl,
+  getApiPhotoPreviewUrl,
+  resolveApiAssetUrl,
+} from "./apiClient"
 import type { ApiPhoto } from "./apiClient"
 
 const EVENTS_REQUEST_TIMEOUT_MS = 15000
@@ -66,6 +71,8 @@ export interface ApiEvent {
   photoCount?: number | null
   photosCount?: number | null
   publishedPhotoCount?: number | null
+  /** The admin's cover photo; `cover_image` is its preview while it is public */
+  cover_photo_id?: string | null
   cover_image?: string | null
   coverImage?: string | null
   logo_url?: string | null
@@ -82,7 +89,6 @@ interface PaginatedApiResponse<T> {
 }
 
 type ApiPhotoWithUrls = ApiPhoto & {
-  url?: string | null
   width?: number | null
   height?: number | null
   event_class_name?: string | null
@@ -267,16 +273,6 @@ export function getPhotoDateTime(photo: {
   return { date: "", time: "" }
 }
 
-function getPhotoImageUrl(photo: ApiPhotoWithUrls) {
-  return (
-    resolveApiAssetUrl(photo.preview_url) ??
-    resolveApiAssetUrl(photo.thumbnail_url) ??
-    resolveApiAssetUrl(photo.url) ??
-    resolveApiAssetUrl(`/api/v1/photographer/photos/${photo.id}/preview`) ??
-    ""
-  )
-}
-
 export function mapApiPhotoToPhoto(
   photo: ApiPhotoWithUrls,
   event: EventData
@@ -286,7 +282,7 @@ export function mapApiPhotoToPhoto(
 
   return {
     id: photo.id,
-    src: getPhotoImageUrl(photo),
+    src: getApiPhotoPreviewUrl(photo),
     rider: getPhotoTag(photo, "rider") ?? "",
     horse: getPhotoTag(photo, "horse") ?? "",
     event: event.name,
@@ -305,18 +301,11 @@ export function mapApiPhotoToPhoto(
   }
 }
 
-/** The image of the most recently uploaded photo (an event's fallback cover) */
-export function pickLatestPhotoUrl(photos: ApiPhotoWithUrls[]): string | null {
-  const latestPhoto = [...photos].sort((a, b) => {
-    const dateA = a.created_at ? new Date(a.created_at).getTime() : 0
-    const dateB = b.created_at ? new Date(b.created_at).getTime() : 0
-    const timeA = Number.isFinite(dateA) ? dateA : 0
-    const timeB = Number.isFinite(dateB) ? dateB : 0
-
-    return timeB - timeA
-  })[0]
-
-  return latestPhoto ? getPhotoImageUrl(latestPhoto) || null : null
+/** The newest photo's preview (an event's fallback cover); the gallery API lists newest first */
+export function pickLatestPhotoUrl(photos: ApiPhoto[]) {
+  return resolveApiAssetUrl(
+    photos.find((photo) => photo.preview_url)?.preview_url
+  )
 }
 
 export async function fetchEventFromApi(eventId: string): Promise<ApiEvent> {

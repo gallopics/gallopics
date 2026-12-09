@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import {
   Link,
   useLocation,
@@ -6,31 +6,42 @@ import {
   useParams,
   useSearchParams,
 } from "react-router"
-import { useQuery } from "@tanstack/react-query"
-import { CalendarDays, Clock, MapPin } from "lucide-react"
+import {
+  useInfiniteQuery,
+  useQuery,
+  type InfiniteData,
+} from "@tanstack/react-query"
+import { CalendarDays, CircleAlert, Clock, MapPin } from "lucide-react"
 
 import { formatDate, toDate } from "@/lib/dates"
 import { plural } from "@/lib/plural"
 import { cn } from "@/lib/utils"
 import { useWorkspaceEvents } from "@/hooks/useWorkspaceData"
 import { useAuth } from "@/context/AuthContext"
-import { ApiError, type ApiPhoto } from "@/data/apiClient"
+import {
+  ApiError,
+  type ApiPhoto,
+  type PaginatedResponse,
+} from "@/data/apiClient"
 import {
   buildApiEventDetail,
   mapApiPhotoToPhoto,
   mapApiScheduleToDailySchedule,
 } from "@/data/eventsApi"
 import {
-  eventAllPhotosQueryOptions,
+  eventGallerySummaryQueryOptions,
+  eventPhotoPagesQueryOptions,
   eventQueryOptions,
   eventScheduleQueryOptions,
 } from "@/data/queries/events"
-import type { ClassSection, EventData, EventDetail } from "@/types"
+import type { ClassSection, EventData, EventDetail, Photo } from "@/types"
 import { Badge } from "@/components/ui/badge"
-import { buttonVariants } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Spinner } from "@/components/ui/spinner"
 import { Breadcrumbs, BreadcrumbsSkeleton } from "@/components/Breadcrumbs"
 import { DotList } from "@/components/DotList"
+import { EmptyState } from "@/components/EmptyState"
 import { FilterBar, ResetFiltersButton } from "@/components/FilterBar"
 import { Footer } from "@/components/Footer"
 import { Header } from "@/components/Header"
@@ -159,16 +170,48 @@ export function EventProfile() {
     },
     [eventDetail]
   )
-  const publicPhotosQuery = useQuery({
-    ...eventAllPhotosQueryOptions(eventDetail?.meetingId ?? ""),
+  // The search asks the server, so it runs once typing pauses
+  const [debouncedSearch, setDebouncedSearch] = useState(searchQuery)
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(searchQuery), 250)
+    return () => window.clearTimeout(timer)
+  }, [searchQuery])
+  const photoFilters = useMemo(
+    () => ({
+      className: eventClass === "All" ? undefined : eventClass,
+      q: debouncedSearch.trim() ? debouncedSearch : undefined,
+    }),
+    [eventClass, debouncedSearch]
+  )
+
+  const selectPublicPhotos = useCallback(
+    (data: InfiniteData<PaginatedResponse<ApiPhoto>>) =>
+      toPublicPhotos(data.pages.flatMap((page) => page.items)),
+    [toPublicPhotos]
+  )
+  const publicPhotosQuery = useInfiniteQuery({
+    ...eventPhotoPagesQueryOptions(eventDetail?.meetingId ?? "", photoFilters),
     enabled: !!eventDetail,
-    select: toPublicPhotos,
+    select: selectPublicPhotos,
   })
   const photos = useMemo(
     () => publicPhotosQuery.data ?? [],
     [publicPhotosQuery.data]
   )
   const loading = !!eventDetail && publicPhotosQuery.isPending
+  const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } =
+    publicPhotosQuery
+  const loadMorePhotos = useCallback(() => {
+    // A refetch that started since the last render keeps running
+    void fetchNextPage({ cancelRefetch: false })
+  }, [fetchNextPage])
+
+  // Totals and filter options for the whole event, not just the loaded photos
+  const summaryQuery = useQuery({
+    ...eventGallerySummaryQueryOptions(eventDetail?.meetingId ?? ""),
+    enabled: !!eventDetail,
+  })
+  const summary = summaryQuery.data
 
   const isResetDisabled = eventClass === "All" && searchQuery === ""
 
@@ -197,83 +240,38 @@ export function EventProfile() {
     }))
   }, [eventDetail])
 
-  const classOptions = useMemo(() => {
-    const counts = new Map<string, number>()
-    photos.forEach((photo) => {
-      if (photo.className && photo.className !== "Uploaded") {
-        counts.set(photo.className, (counts.get(photo.className) ?? 0) + 1)
-      }
-    })
-    return [
+  const classOptions = useMemo(
+    () => [
       { label: "All Classes", value: "All" },
-      ...[...counts]
-        .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }))
-        .map(([name, count]) => ({ label: `${name} (${count})`, value: name })),
-    ]
-  }, [photos])
+      ...[...(summary?.classes ?? [])]
+        .sort((a, b) =>
+          a.name.localeCompare(b.name, undefined, { numeric: true })
+        )
+        .map(({ name, count }) => ({
+          label: `${name} (${count})`,
+          value: name,
+        })),
+    ],
+    [summary]
+  )
 
-  const combinedOptions = useMemo(() => {
-    const uniqueRiders = Array.from(
-      new Set(photos.map((p) => p.rider).filter(Boolean))
-    ).sort()
-    const uniqueHorses = Array.from(
-      new Set(photos.map((p) => p.horse).filter(Boolean))
-    ).sort()
-
-    const riderOptions = uniqueRiders.map((r) => {
-      const photo = photos.find((p) => p.rider === r)
-      return {
-        label: r,
-        value: r,
+  const combinedOptions = useMemo(
+    () => [
+      ...(summary?.riders ?? []).map(({ name, partner }) => ({
+        label: name,
+        value: name,
         type: "rider" as const,
-        subtitle: photo?.horse,
-      }
-    })
-
-    const horseOptions = uniqueHorses.map((h) => {
-      const photo = photos.find((p) => p.horse === h)
-      return {
-        label: h,
-        value: h,
+        subtitle: partner ?? undefined,
+      })),
+      ...(summary?.horses ?? []).map(({ name, partner }) => ({
+        label: name,
+        value: name,
         type: "horse" as const,
-        subtitle: photo?.rider,
-      }
-    })
-
-    return [...riderOptions, ...horseOptions]
-  }, [photos])
-
-  // 3. Absolute Totals for Header (Stable)
-  const totalRiders = useMemo(
-    () => new Set(photos.map((p) => p.rider).filter(Boolean)).size,
-    [photos]
+        subtitle: partner ?? undefined,
+      })),
+    ],
+    [summary]
   )
-  const totalHorses = useMemo(
-    () => new Set(photos.map((p) => p.horse).filter(Boolean)).size,
-    [photos]
-  )
-  const displayedPhotoCount = photos.length
-
-  // 4. Final Photo Filtering
-  const activePhotos = useMemo(() => {
-    if (!photos.length) return []
-    return photos.filter((p) => {
-      const matchClass =
-        eventClass === "All" ||
-        p.arena === eventClass ||
-        p.className === eventClass
-
-      // Search Query Logic: Matches either Rider OR Horse
-      let matchSearch = true
-      if (searchQuery && searchQuery.trim().length > 0) {
-        const q = searchQuery.toLowerCase()
-        matchSearch =
-          p.rider.toLowerCase().includes(q) || p.horse.toLowerCase().includes(q)
-      }
-
-      return matchClass && matchSearch
-    })
-  }, [photos, searchQuery, eventClass])
 
   if (isLoadingEvent) return <EventProfileSkeleton />
 
@@ -345,11 +343,24 @@ export function EventProfile() {
           </DotList>
         }
         stats={
-          <DotList className="text-[0.8125rem]">
-            <>{plural(totalRiders, "rider")}</>
-            <>{plural(totalHorses, "horse")}</>
-            <>{plural(displayedPhotoCount, "photo")}</>
-          </DotList>
+          summary ? (
+            <DotList className="text-[0.8125rem]">
+              <>{plural(summary.riders.length, "rider")}</>
+              <>{plural(summary.horses.length, "horse")}</>
+              <>{plural(summary.total, "photo")}</>
+            </DotList>
+          ) : (
+            // Without counts (an error) the line stays empty
+            summaryQuery.isPending && (
+              <div className="text-[0.8125rem]">
+                <span className="sr-only">Loading counts…</span>
+                <Skeleton
+                  aria-hidden="true"
+                  className="inline-block h-[0.8em] w-44 rounded-sm bg-border align-middle"
+                />
+              </div>
+            )
+          )
         }
         rightContent={
           <div className="flex flex-wrap items-center gap-3">
@@ -429,24 +440,52 @@ export function EventProfile() {
                     variant="v2"
                   />
                 }
+                meta={
+                  summaryQuery.isError && (
+                    <RetryNote
+                      message="Filters didn't load."
+                      onRetry={() => void summaryQuery.refetch()}
+                    />
+                  )
+                }
               />
 
-              <div aria-busy={loading || undefined} className={photoGridClass}>
-                {loading && <span className="sr-only">Loading photos…</span>}
-                {loading
-                  ? Array.from({ length: 12 }).map((_, index) => (
-                      <PhotoCardSkeleton key={`event-skeleton-${index}`} />
-                    ))
-                  : activePhotos.map((photo) => (
-                      <PhotoCard
-                        key={photo.id}
-                        photo={photo}
-                        showShareActions={false}
-                        href={`/photo/${photo.id}?from=epro&eventId=${meeting.id}`}
-                        linkState={{ photo, eventReturnState }}
-                      />
-                    ))}
-              </div>
+              {loading ? (
+                <div aria-busy="true" className={photoGridClass}>
+                  <span className="sr-only">Loading photos…</span>
+                  {Array.from({ length: 12 }).map((_, index) => (
+                    <PhotoCardSkeleton key={`event-skeleton-${index}`} />
+                  ))}
+                </div>
+              ) : publicPhotosQuery.isError && !publicPhotosQuery.data ? (
+                <EmptyState
+                  icon={<CircleAlert />}
+                  title="Photos couldn't be loaded"
+                >
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="mt-4"
+                    disabled={isFetching}
+                    onClick={() => void publicPhotosQuery.refetch()}
+                  >
+                    Try again
+                  </Button>
+                </EmptyState>
+              ) : (
+                <EventPhotoGrid
+                  photos={photos}
+                  eventId={meeting.id}
+                  eventReturnState={eventReturnState}
+                  // Only between fetches: see observeEnd in EventPhotoGrid
+                  canLoadMore={
+                    hasNextPage && !isFetching && !isFetchNextPageError
+                  }
+                  isLoadingMore={publicPhotosQuery.isFetchingNextPage}
+                  loadMoreFailed={isFetchNextPageError}
+                  onLoadMore={loadMorePhotos}
+                />
+              )}
             </div>
           ) : (
             <div className="mb-8 pt-6">
@@ -514,6 +553,87 @@ export function EventProfile() {
 
       <Footer minimal />
     </div>
+  )
+}
+
+/** The loaded photos: the next page loads as the end of the grid comes near */
+function EventPhotoGrid({
+  photos,
+  eventId,
+  eventReturnState,
+  canLoadMore,
+  isLoadingMore,
+  loadMoreFailed,
+  onLoadMore,
+}: {
+  photos: Photo[]
+  eventId: string
+  eventReturnState: { from: string; fromTab?: string; eventTab: string }
+  canLoadMore: boolean
+  isLoadingMore: boolean
+  loadMoreFailed: boolean
+  onLoadMore: () => void
+}) {
+  // The marker mounts again after every page, with a new observer: it
+  // reports at once if the end is still near (tall screens)
+  const observeEnd = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (!node) return
+      const observer = new IntersectionObserver(
+        ([entry]) => {
+          if (entry?.isIntersecting) onLoadMore()
+        },
+        { rootMargin: "0px 0px 1500px" }
+      )
+      observer.observe(node)
+      return () => observer.disconnect()
+    },
+    [onLoadMore]
+  )
+
+  return (
+    <>
+      <div className={photoGridClass}>
+        {photos.map((photo) => (
+          <PhotoCard
+            key={photo.id}
+            photo={photo}
+            showShareActions={false}
+            href={`/photo/${photo.id}?from=epro&eventId=${eventId}`}
+            linkState={{ photo, eventReturnState }}
+          />
+        ))}
+      </div>
+      {canLoadMore && <div ref={observeEnd} aria-hidden="true" />}
+      {isLoadingMore && (
+        <div className="flex justify-center pb-8 text-muted-foreground">
+          <Spinner className="size-5" />
+        </div>
+      )}
+      {loadMoreFailed && (
+        <div className="flex justify-center pb-8 text-[0.8125rem] text-muted-foreground">
+          <RetryNote message="Some photos didn't load." onRetry={onLoadMore} />
+        </div>
+      )}
+    </>
+  )
+}
+
+/** A short failure message with a "Try again" link */
+function RetryNote({
+  message,
+  onRetry,
+}: {
+  message: string
+  onRetry: () => void
+}) {
+  return (
+    <span className="inline-flex items-center gap-1">
+      {message}
+      <Button variant="link" size="xs" className="px-0" onClick={onRetry}>
+        Try again
+      </Button>
+    </span>
   )
 }
 

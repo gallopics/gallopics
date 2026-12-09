@@ -6,6 +6,7 @@ import { QueryClientProvider } from "@tanstack/react-query"
 import "./index.css"
 
 import { initAnalytics } from "@/lib/analytics"
+import { takeCheckoutSessionIdFromUrl } from "@/lib/checkoutSession"
 import { queryClient } from "@/data/queryClient"
 import { Toaster } from "@/components/ui/toast"
 
@@ -13,6 +14,8 @@ import App from "./App.tsx"
 
 const clerkPublishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
 
+// Before analytics: Stripe's checkout session id must not reach page views
+takeCheckoutSessionIdFromUrl()
 // Google Tag Manager; loads nothing unless VITE_GTM_ID is set
 initAnalytics()
 
