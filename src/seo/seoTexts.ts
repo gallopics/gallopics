@@ -3,7 +3,7 @@
  * Swedish for the Swedish market; the visible UI stays English. index.html
  * repeats the home texts as defaults for crawlers that don't run JavaScript.
  */
-import type { ApiEvent, ApiPhotographer } from "@/data/apiClient"
+import type { ApiEvent, ApiPublicPhotographer } from "@/data/apiClient"
 
 export const SITE_URL = "https://gallopics.com"
 
@@ -77,7 +77,9 @@ export function eventMeta(event: ApiEvent): MetaTexts {
   }
 }
 
-export function photographerMeta(photographer: ApiPhotographer): MetaTexts {
+export function photographerMeta(
+  photographer: ApiPublicPhotographer
+): MetaTexts {
   const name = photographer.display_name.trim()
   const city = photographer.city?.trim()
   return {
