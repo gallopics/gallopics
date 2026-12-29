@@ -8,6 +8,7 @@ const MATCH_LABELS: Record<string, string> = {
   rider: "Rider",
   horse: "Horse",
   class: "Class",
+  start_number: "Start number",
   photographer: "Photographer",
 }
 

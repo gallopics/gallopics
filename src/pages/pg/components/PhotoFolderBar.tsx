@@ -158,7 +158,7 @@ export function PhotoFolderBar({
         ref={rowRef}
         role="group"
         aria-label="Folders"
-        className="-mx-1 mb-1 flex items-center gap-2 overflow-x-auto px-1 py-1"
+        className="-mx-1 mb-3 flex items-center gap-2 overflow-x-auto px-1 py-1"
       >
         {items.map((item) => {
           const isActive = value === item.value
@@ -170,7 +170,7 @@ export function PhotoFolderBar({
                 onPressedChange={() => onChange(item.value)}
                 title={item.label}
                 className={cn(
-                  "shrink-0 gap-1.5 pr-2.5 pl-3.5 text-[0.8125rem]",
+                  "shrink-0 gap-1.5 pr-2.5 pl-3.5 text-[0.8125rem] max-md:h-11",
                   "aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary/90"
                 )}
               >
@@ -199,7 +199,7 @@ export function PhotoFolderBar({
         <Button
           variant="ghost"
           size="sm"
-          className="shrink-0 px-3 text-primary"
+          className="shrink-0 px-3 text-primary max-md:h-11"
           onClick={() => setNameDialog({})}
         >
           <FolderPlus />

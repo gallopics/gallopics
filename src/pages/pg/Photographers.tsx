@@ -5,7 +5,9 @@ import { Users } from "lucide-react"
 
 import { formatDate } from "@/lib/dates"
 import { notify } from "@/lib/notify"
+import { plural } from "@/lib/plural"
 import { cn } from "@/lib/utils"
+import { useUrlParams, validOption } from "@/hooks/useUrlParams"
 import { useAuth } from "@/context/AuthContext"
 import {
   api,
@@ -28,8 +30,7 @@ import {
 } from "@/components/ui/table"
 import { ConfirmDialog } from "@/components/ConfirmDialog"
 import { EmptyState } from "@/components/EmptyState"
-import { FilterBar, ResetFiltersButton } from "@/components/FilterBar"
-import { ModernDropdown } from "@/components/ModernDropdown"
+import { FilterBar, FilterDropdown, NoMatches } from "@/components/FilterBar"
 import { SearchInput } from "@/components/SearchInput"
 import { TitleHeader } from "@/components/TitleHeader"
 
@@ -51,11 +52,13 @@ const STRIPE_LABELS: Record<AdminPhotographer["stripe_status"], string> = {
 }
 
 const statusOptions = [
-  { label: "All", value: "all" },
+  { label: "All statuses", value: "all" },
   { label: "Pending", value: "pending" },
   { label: "Approved", value: "approved" },
   { label: "Rejected", value: "suspended" },
 ]
+
+const FILTER_DEFAULTS = { status: "all" }
 
 /** Admin: review photographer sign-ups. Approval lives in our database only. */
 export function Photographers() {
@@ -73,7 +76,13 @@ export function Photographers() {
       : null
   // First load only: a refetch keeps showing the list
   const isLoadingPhotographers = !photographers && !loadError
-  const [status, setStatus] = useState("all")
+  const [filters, updateFilters] = useUrlParams(FILTER_DEFAULTS)
+  const status = validOption(
+    filters.status,
+    statusOptions,
+    FILTER_DEFAULTS.status
+  )
+  // Not in the address: it can be someone's email
   const [searchQuery, setSearchQuery] = useState("")
   const [rejectTarget, setRejectTarget] = useState<AdminPhotographer | null>(
     null
@@ -130,6 +139,12 @@ export function Photographers() {
     )
   }, [photographers, searchQuery, status])
 
+  const hasFilters = status !== FILTER_DEFAULTS.status || searchQuery !== ""
+  const clearFilters = () => {
+    updateFilters(FILTER_DEFAULTS)
+    setSearchQuery("")
+  }
+
   const pendingCount =
     photographers?.filter((p) => p.status === "pending").length ?? 0
 
@@ -137,29 +152,9 @@ export function Photographers() {
     <div className="pb-20">
       <TitleHeader variant="workspace" title="Photographers" />
 
-      <div className="relative min-h-[calc(100vh-200px)] bg-background py-10">
+      <div className="relative min-h-[calc(100vh-200px)] bg-background py-6">
         <div className="container">
           <FilterBar
-            searchWidth="fixed"
-            filters={
-              <>
-                <ModernDropdown
-                  label="Status"
-                  value={status}
-                  options={statusOptions}
-                  onChange={setStatus}
-                  placeholder="Status"
-                  variant="pill"
-                />
-                <ResetFiltersButton
-                  disabled={status === "all" && searchQuery === ""}
-                  onClick={() => {
-                    setStatus("all")
-                    setSearchQuery("")
-                  }}
-                />
-              </>
-            }
             search={
               <SearchInput
                 value={searchQuery}
@@ -167,12 +162,25 @@ export function Photographers() {
                 placeholder="Search name, email or @handle"
               />
             }
-            meta={
-              <span className="block whitespace-normal">
-                Showing {filtered.length} photographers
-                {pendingCount > 0 && ` · ${pendingCount} waiting for approval`}
-              </span>
+            filters={
+              <FilterDropdown
+                label="Status"
+                value={status}
+                defaultValue={FILTER_DEFAULTS.status}
+                options={statusOptions}
+                onChange={(next) => updateFilters({ status: next })}
+              />
             }
+            count={
+              photographers && (
+                <>
+                  {plural(filtered.length, "photographer")}
+                  {pendingCount > 0 &&
+                    ` · ${pendingCount} waiting for approval`}
+                </>
+              )
+            }
+            onClear={hasFilters ? clearFilters : undefined}
           />
 
           {loadError ? (
@@ -180,15 +188,23 @@ export function Photographers() {
               icon={<Users />}
               title="Photographers could not be loaded"
               description={loadError}
-            />
-          ) : !isLoadingPhotographers && filtered.length === 0 ? (
-            <EmptyState
-              icon={<Users />}
-              title={
-                photographers?.length
-                  ? "No results found"
-                  : "No photographers yet"
-              }
+            >
+              <Button
+                variant="outline"
+                size="md"
+                className="mt-3"
+                disabled={photographersQuery.isFetching}
+                onClick={() => void photographersQuery.refetch()}
+              >
+                Try again
+              </Button>
+            </EmptyState>
+          ) : photographers?.length === 0 ? (
+            <EmptyState icon={<Users />} title="No photographers yet" />
+          ) : photographers && filtered.length === 0 ? (
+            <NoMatches
+              title="No photographers match your filters"
+              onClear={clearFilters}
             />
           ) : (
             <div

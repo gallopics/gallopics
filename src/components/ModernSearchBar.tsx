@@ -97,15 +97,21 @@ const ICON_BOX_DARK = "bg-[#90caf9]/10 text-[#90caf9]!"
 
 /** Home page event search, passed through Header and HomeHero */
 export interface EventSearchProps {
+  /** The search text: one for the header and the hero */
+  query?: string
   searchEvents?: EventData[]
   eventSearchIndex?: Record<string, string>
   eventMatches?: Record<string, EventMatch>
   /** The photo tag search is still running */
   isSearching?: boolean
+  /** Some events couldn't be searched */
+  searchFailed?: boolean
   onSearchChange?: (value: string) => void
 }
 
 interface ModernSearchBarProps {
+  query: string
+  onSearchChange: (value: string) => void
   /** Header search: a dark circle that expands into a dark pill */
   collapsible?: boolean
   theme?: "dark" | "light"
@@ -123,7 +129,8 @@ interface ModernSearchBarProps {
   eventMatches?: Record<string, EventMatch>
   /** The photo tag search is still running */
   isSearching?: boolean
-  onSearchChange?: (value: string) => void
+  /** Some events couldn't be searched */
+  searchFailed?: boolean
 }
 
 let measureCtx: CanvasRenderingContext2D | null = null
@@ -137,6 +144,8 @@ function measureChipText(text: string) {
 }
 
 export function ModernSearchBar({
+  query,
+  onSearchChange,
   collapsible = false,
   theme = "dark",
   isMobileTrigger = false,
@@ -147,13 +156,12 @@ export function ModernSearchBar({
   eventSearchIndex = EMPTY_INDEX,
   eventMatches = NO_EVENT_MATCHES,
   isSearching = false,
-  onSearchChange,
+  searchFailed = false,
 }: ModernSearchBarProps) {
   const navigate = useNavigate()
   const location = useLocation()
   const isMobile = useMediaQuery("(max-width: 768px)")
 
-  const [query, setQuery] = useState("")
   const [open, setOpen] = useState(false)
   const [isExpanded, setIsExpanded] = useState(!collapsible)
 
@@ -211,16 +219,17 @@ export function ModernSearchBar({
   )
 
   const clear = () => {
-    setQuery("")
-    onSearchChange?.("")
+    onSearchChange("")
     setOpen(false)
     if (collapsible && !isExpanded) triggerRef.current?.focus()
     else inputRef.current?.focus()
   }
 
-  // Collapse the header search on outside click
+  // Collapse the header search on outside click. The phone overlay closes from
+  // its backdrop's click instead: gone on pointerdown already, the tap would
+  // go through to the page and open what is under it.
   useEffect(() => {
-    if (!collapsible || !isExpanded) return
+    if (!collapsible || !isExpanded || useOverlay) return
 
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as Node
@@ -231,7 +240,7 @@ export function ModernSearchBar({
     }
     document.addEventListener("pointerdown", onPointerDown)
     return () => document.removeEventListener("pointerdown", onPointerDown)
-  }, [collapsible, isExpanded, close])
+  }, [collapsible, isExpanded, useOverlay, close])
 
   // Other search bars (hero, mobile) ask the header search to open
   useEffect(() => {
@@ -266,8 +275,7 @@ export function ModernSearchBar({
   const handleSelect = (item: SearchResult | null) => {
     if (!item) return
     close()
-    setQuery("")
-    onSearchChange?.("")
+    onSearchChange("")
     navigate(eventSearchLink(item.id, item.match))
     // A search on the event already open only changes the query string,
     // which ScrollToTop ignores, so the new results would start scrolled down
@@ -357,7 +365,11 @@ export function ModernSearchBar({
       )}
     >
       <ComboboxEmpty className="py-6">
-        {isSearching ? "Searching..." : "No matches found"}
+        {isSearching
+          ? "Searching..."
+          : searchFailed
+            ? "The search didn't finish. Please try again."
+            : "No matches found"}
       </ComboboxEmpty>
       <ComboboxList className="max-h-[min(420px,var(--available-height))] px-0 py-2">
         {(group: ResultGroup) => (
@@ -467,8 +479,7 @@ export function ModernSearchBar({
       onInputValueChange={(value, details) => {
         // Base UI empties the input on close (value is always null); keep the query
         if (details.reason === "input-clear") return
-        setQuery(value)
-        onSearchChange?.(value)
+        onSearchChange(value)
         setOpen(value.length >= 2)
       }}
       open={open && query.length >= 2}
@@ -568,12 +579,7 @@ export function ModernSearchBar({
           <div className="pointer-events-none fixed inset-0 z-50 flex flex-col items-center px-3 pt-[calc(env(safe-area-inset-top)+12px)]">
             <div
               className="pointer-events-auto fixed inset-0 animate-in bg-black/65 backdrop-blur-[2px] fade-in-0"
-              onClick={() => {
-                // Tapping outside cancels the search (text and filter together)
-                close()
-                setQuery("")
-                onSearchChange?.("")
-              }}
+              onClick={() => close()}
             />
             <div
               ref={overlayRef}

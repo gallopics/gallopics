@@ -47,7 +47,7 @@ export function EventDetailSkeleton({ withLogo }: { withLogo: boolean }) {
 
       <div aria-hidden="true" className="border-b bg-card/95">
         <div className="container flex items-center">
-          <div className="-mb-px px-6 pt-3.5 pb-4 text-sm leading-normal">
+          <div className="flex h-12 items-center px-1 text-[0.9375rem]">
             <Skeleton className={cn(bar, "w-20")} />
           </div>
         </div>

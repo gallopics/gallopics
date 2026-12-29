@@ -6,6 +6,7 @@ import { useEventSearch } from "@/hooks/useEventSearch"
 import type { ApiPhoto, PaginatedResponse } from "@/data/apiClient"
 import { pickLatestPhotoUrl } from "@/data/eventsApi"
 import { eventGalleryQueryOptions } from "@/data/queries/events"
+import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/EmptyState"
 import {
   EventCardSkeleton,
@@ -15,6 +16,7 @@ import { Footer } from "@/components/Footer"
 import { Header } from "@/components/Header"
 import { HomeHero } from "@/components/HomeHero"
 import type { EventSearchProps } from "@/components/ModernSearchBar"
+import { RetryNote } from "@/components/RetryNote"
 
 /** The events grid; the loading skeleton uses the same one */
 const eventGridClass =
@@ -36,6 +38,8 @@ export function EventsPage() {
     eventSearchIndex,
     eventMatches,
     isSearchingPhotoMetadata,
+    photoSearchFailed,
+    retryPhotoSearch,
   } = useEventSearch(searchQuery)
 
   // Events without a cover image fall back to their latest public photo
@@ -69,10 +73,12 @@ export function EventsPage() {
   }, [eventsMissingCovers, filteredEvents, latestPhotoCoverUrls])
 
   const search: EventSearchProps = {
+    query: searchQuery,
     searchEvents: displayEvents,
     eventSearchIndex,
     eventMatches,
     isSearching: isSearchingPhotoMetadata,
+    searchFailed: photoSearchFailed,
     onSearchChange: setSearchQuery,
   }
 
@@ -105,15 +111,39 @@ export function EventsPage() {
               description={eventsError}
             />
           ) : displayEvents.length > 0 ? (
-            <div className={eventGridClass}>
-              {displayEvents.map((event) => (
-                <FolderEventCard
-                  key={event.id}
-                  event={event}
-                  href={eventSearchLink(event.id, eventMatches[event.id])}
-                />
-              ))}
-            </div>
+            <>
+              {photoSearchFailed && (
+                <div
+                  role="status"
+                  className="mb-6 text-sm text-muted-foreground"
+                >
+                  <RetryNote
+                    message="Some events couldn't be searched."
+                    onRetry={retryPhotoSearch}
+                  />
+                </div>
+              )}
+              <div className={eventGridClass}>
+                {displayEvents.map((event) => (
+                  <FolderEventCard
+                    key={event.id}
+                    event={event}
+                    href={eventSearchLink(event.id, eventMatches[event.id])}
+                  />
+                ))}
+              </div>
+            </>
+          ) : photoSearchFailed ? (
+            <EmptyState title="The search didn't finish">
+              <Button
+                variant="outline"
+                size="md"
+                className="mt-3"
+                onClick={retryPhotoSearch}
+              >
+                Try again
+              </Button>
+            </EmptyState>
           ) : (
             <EmptyState
               title={

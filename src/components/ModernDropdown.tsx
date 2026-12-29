@@ -26,12 +26,15 @@ export interface DropdownOption {
   description?: string
   value: string
   icon?: React.ReactNode
+  /** How many items it leaves, at the end of its row in the list */
+  count?: number
   disabled?: boolean
 }
 
 interface ModernDropdownProps {
   id?: string
   onBlur?: () => void
+  /** `pill`: read out before the value; form fields have their own <label> */
   label?: string
   value: string
   options: DropdownOption[]
@@ -42,6 +45,8 @@ interface ModernDropdownProps {
   showSearch?: boolean
   /** `pill`: 40px rounded filter chip; `default`: form field */
   variant?: "default" | "pill"
+  /** `pill`: the filter is on */
+  active?: boolean
   disabled?: boolean
   className?: string
   contentClassName?: string
@@ -49,7 +54,10 @@ interface ModernDropdownProps {
 }
 
 const pillTrigger =
-  "h-10! w-auto min-w-0 gap-2 rounded-full bg-card px-4 font-medium shadow-none hover:border-border hover:bg-background data-popup-open:border-primary data-popup-open:bg-primary/8 data-popup-open:text-primary data-popup-open:ring-0"
+  "h-10! w-auto min-w-0 gap-2 rounded-full bg-card px-4 font-medium shadow-none hover:border-border hover:bg-background max-md:h-11! data-popup-open:border-primary"
+
+const activePill =
+  "border-primary bg-primary/8 text-primary hover:border-primary hover:bg-primary/12 [&>svg]:text-primary"
 
 function OptionContent({
   option,
@@ -65,7 +73,10 @@ function OptionContent({
 }) {
   return (
     <span
-      className={cn("flex min-w-0 items-center", inList ? "gap-3" : "gap-2")}
+      className={cn(
+        "flex min-w-0 items-center",
+        inList ? "flex-1 gap-3" : "gap-2"
+      )}
     >
       {option.icon && (
         <span
@@ -107,6 +118,11 @@ function OptionContent({
           </span>
         )}
       </span>
+      {inList && option.count !== undefined && (
+        <span className="ml-auto text-xs font-normal text-muted-foreground">
+          {option.count}
+        </span>
+      )}
     </span>
   )
 }
@@ -114,6 +130,7 @@ function OptionContent({
 export function ModernDropdown({
   id,
   onBlur,
+  label,
   value,
   options,
   onChange,
@@ -122,6 +139,7 @@ export function ModernDropdown({
   searchPlaceholder = "Search...",
   showSearch = false,
   variant = "default",
+  active = false,
   disabled = false,
   className,
   contentClassName,
@@ -129,6 +147,8 @@ export function ModernDropdown({
 }: ModernDropdownProps) {
   const isPill = variant === "pill"
   const selected = options.find((o) => o.value === value) ?? null
+  const pillLabel =
+    isPill && label ? `${label}: ${selected?.label ?? placeholder}` : undefined
 
   const triggerContent = (
     <>
@@ -137,11 +157,10 @@ export function ModernDropdown({
         <OptionContent
           option={selected}
           pill={isPill}
-          wrapLabels={wrapLabels}
+          wrapLabels={wrapLabels && !isPill}
         />
       ) : (
-        // Pill filters: the placeholder is an "all" label ("Events", "All events"), dark like old
-        <span className={isPill ? "text-foreground" : "text-muted-foreground"}>
+        <span className={isPill ? undefined : "text-muted-foreground"}>
           {placeholder}
         </span>
       )}
@@ -165,9 +184,11 @@ export function ModernDropdown({
         <ComboboxTrigger
           id={id}
           onBlur={onBlur}
+          aria-label={pillLabel}
           className={cn(
             "flex h-11 w-full items-center justify-between gap-2 rounded-md border border-border bg-card px-4 text-sm text-foreground transition-all outline-none hover:border-muted-foreground/50 focus-visible:border-ring focus-visible:ring-4 focus-visible:ring-ring/8 disabled:opacity-50 data-popup-open:border-ring data-popup-open:ring-4 data-popup-open:ring-ring/8",
             isPill && pillTrigger,
+            isPill && active && activePill,
             className
           )}
         >
@@ -205,12 +226,14 @@ export function ModernDropdown({
       <SelectTrigger
         id={id}
         onBlur={onBlur}
+        aria-label={pillLabel}
         size={isPill ? "sm" : "default"}
         className={cn(
           "w-full",
           // Default trigger grows with a two-line option (old min-h-11 py-2.5)
           !isPill && "h-auto min-h-11 py-2.5 data-[size=default]:h-auto",
-          isPill && cn("w-auto", pillTrigger),
+          isPill && pillTrigger,
+          isPill && active && activePill,
           className
         )}
       >

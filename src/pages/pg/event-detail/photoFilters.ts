@@ -1,4 +1,3 @@
-import { shortPhotoId } from "@/lib/shortPhotoId"
 import type { Photo } from "@/context/PhotographerContext"
 import type { ScopedSearchOption } from "@/components/ScopedSearchBar"
 import { NO_TAG } from "@/pages/pg/photo-details/detailsForm"
@@ -11,24 +10,12 @@ export const UPLOAD_STATUSES: Photo["status"][] = [
   "uploadedUnpublished",
 ]
 
-/** Search in the photo grid: file name, photo ID or code (as on Sales) and the tags */
-export const matchesPhotoSearch = (photo: Photo, term: string) =>
-  [
-    photo.fileName,
-    photo.id,
-    shortPhotoId(photo.id),
-    photo.rider,
-    photo.horse,
-    photo.className,
-  ].some((value) => value?.toLowerCase().includes(term))
-
 export const ALL_CHIP = "all"
 
 export interface PhotoChip {
   id: string
   label: string
   count: number
-  matches: (photo: Photo) => boolean
 }
 
 /** Chip groups in the order shown */
@@ -38,22 +25,31 @@ const CHIP_TAGS = [
   { key: "horse", prefix: "horse" },
 ] as const
 
-/** "All", then one chip per class, rider and horse in the photos */
-export function buildChips(photos: Photo[]): PhotoChip[] {
+export const matchesChip = (photo: Photo, chipId: string) =>
+  chipId === ALL_CHIP ||
+  CHIP_TAGS.some(({ key, prefix }) => `${prefix}-${photo[key]}` === chipId)
+
+/**
+ * "All", then one chip per class, rider and horse in the photos. The active
+ * chip is always one of them, also when no photo is left in it.
+ */
+export function buildChips(photos: Photo[], activeChip: string): PhotoChip[] {
   const chips: PhotoChip[] = [
-    { id: ALL_CHIP, label: "All", count: photos.length, matches: () => true },
+    { id: ALL_CHIP, label: "All", count: photos.length },
   ]
   for (const { key, prefix } of CHIP_TAGS) {
-    const values = [...new Set(photos.map((photo) => photo[key]))]
+    const names = new Set(photos.map((photo) => photo[key]))
+    if (activeChip.startsWith(`${prefix}-`))
+      names.add(activeChip.slice(prefix.length + 1))
+    const values = [...names]
       .filter((value): value is string => !!value && value !== NO_TAG)
       .sort()
     for (const value of values) {
-      const matches = (photo: Photo) => photo[key] === value
+      const id = `${prefix}-${value}`
       chips.push({
-        id: `${prefix}-${value}`,
+        id,
         label: value,
-        count: photos.filter(matches).length,
-        matches,
+        count: photos.filter((photo) => matchesChip(photo, id)).length,
       })
     }
   }

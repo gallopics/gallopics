@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { Link, useLocation, useNavigate } from "react-router"
+import { Link, useNavigate } from "react-router"
 import { useAuth as useClerkAuth } from "@clerk/clerk-react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
@@ -17,6 +17,7 @@ import {
 import { getEventSortTime, isPreviousEventDate } from "@/lib/eventDates"
 import { plural } from "@/lib/plural"
 import { assetUrl, cn } from "@/lib/utils"
+import { useUrlParams, useUrlSearch } from "@/hooks/useUrlParams"
 import { usePhotoEvents } from "@/hooks/useWorkspaceData"
 import { useAuth } from "@/context/AuthContext"
 import type { PgEvent, Photo } from "@/context/PhotographerContext"
@@ -51,17 +52,28 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { toast } from "@/components/ui/toast"
 import { ConfirmDialog } from "@/components/ConfirmDialog"
 import { EmptyState } from "@/components/EmptyState"
-import { FilterBar, ResetFiltersButton } from "@/components/FilterBar"
+import { FilterBar, NoMatches } from "@/components/FilterBar"
+import { PageTabs } from "@/components/PageTabs"
 import { SearchInput } from "@/components/SearchInput"
 import { TitleHeader } from "@/components/TitleHeader"
-import { WorkspaceTabs } from "@/components/WorkspaceTabs"
 import { ImportEquipeShowDialog } from "@/pages/pg/components/ImportEquipeShowDialog"
 import {
   PgEventCard,
   PgEventCardSkeleton,
 } from "@/pages/pg/components/PgEventCard"
 
-type EventsView = "my" | "upcoming" | "previous" | "live" | "past" | "archived"
+type EventsView = "my" | "upcoming" | "previous" | "live" | "past"
+
+const ADMIN_TABS: { id: EventsView; label: string }[] = [
+  { id: "live", label: "Live events" },
+  { id: "upcoming", label: "Current" },
+  { id: "past", label: "Past events" },
+]
+const PHOTOGRAPHER_TABS: { id: EventsView; label: string }[] = [
+  { id: "my", label: "My events" },
+  { id: "upcoming", label: "Current" },
+  { id: "previous", label: "Previous" },
+]
 
 /** "Open" / "Closed" pill showing whether applications are welcomed */
 function ApplicationsTag({ open }: { open: boolean }) {
@@ -158,12 +170,10 @@ export function EventsList() {
   const { isLoaded: isClerkLoaded, isSignedIn } = useClerkAuth()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
-  const location = useLocation()
-  const initialTab = (location.state as { tab?: EventsView } | null)?.tab
-  const [view, setView] = useState<
-    "my" | "upcoming" | "previous" | "live" | "past" | "archived"
-  >(initialTab ?? (isAdmin ? "live" : "my"))
-  const [searchTerm, setSearchTerm] = useState("")
+  const tabs = isAdmin ? ADMIN_TABS : PHOTOGRAPHER_TABS
+  const [url, updateUrl] = useUrlParams({ tab: tabs[0].id as string })
+  const view = (tabs.find(({ id }) => id === url.tab) ?? tabs[0]).id
+  const search = useUrlSearch()
 
   // Bookings cancelled here stay listed, read-only, until the page is left
   const [cancelledEvents, setCancelledEvents] = useState<PgEvent[]>([])
@@ -330,15 +340,10 @@ export function EventsList() {
       ? apiUpcomingEvents
       : workspaceEvents
 
-  // Event name and photographer; not the city, which falls back to "Sweden"
-  const term = searchTerm.trim().toLowerCase()
+  // Event name; not the city, which falls back to "Sweden"
+  const term = search.text.trim().toLowerCase()
   const filteredEvents = eventSource.filter(
-    (e) =>
-      !term ||
-      e.title.toLowerCase().includes(term) ||
-      !!e.assignedPhotographers?.some((p) =>
-        p.name.toLowerCase().includes(term)
-      )
+    (e) => !term || e.title.toLowerCase().includes(term)
   )
 
   const myEvents = filteredEvents.filter(
@@ -431,10 +436,14 @@ export function EventsList() {
     void queryClient.invalidateQueries({ queryKey: eventKeys.lists() })
   }
 
-  const handleNavigateToEvent = (eventId: string) => {
-    const basePath = isAdmin ? "/admin" : "/pg"
-    navigate(`${basePath}/events/${eventId}`, { state: { fromTab: view } })
+  /** Opens an event page; its way back is this list with its tab and search */
+  const openEventPage = (path: string) => {
+    search.flush()
+    const from = window.location.pathname + window.location.search
+    navigate(path, { state: { from } })
   }
+  const handleNavigateToEvent = (eventId: string) =>
+    openEventPage(`${isAdmin ? "/admin" : "/pg"}/events/${eventId}`)
 
   const handleOpenApiEvent = (event: PgEvent) => {
     if (isPhotographerApiEventView) {
@@ -443,9 +452,7 @@ export function EventsList() {
         return
       }
 
-      navigate(`/event/${event.id}`, {
-        state: { from: "/pg/events", fromTab: view },
-      })
+      openEventPage(`/event/${event.id}`)
       return
     }
 
@@ -477,17 +484,9 @@ export function EventsList() {
       !isAuthProfileLoaded ||
       (isPhotographer && (bookingsQuery.isPending || photosQuery.isPending)))
 
-  const tabs: { value: EventsView; label: string }[] = isAdmin
-    ? [
-        { value: "live", label: "Live events" },
-        { value: "upcoming", label: "Current" },
-        { value: "past", label: "Past events" },
-      ]
-    : [
-        { value: "my", label: "My events" },
-        { value: "upcoming", label: "Current" },
-        { value: "previous", label: "Previous" },
-      ]
+  const noMatches = (
+    <NoMatches title="No events match your search" onClear={search.clear} />
+  )
 
   const renderRowActions = (event: PgEvent, isApplied: boolean) => {
     if (isAdmin) {
@@ -585,7 +584,7 @@ export function EventsList() {
 
   return (
     <div className="min-h-screen bg-background pb-20">
-      <header className="mb-8 border-b bg-card">
+      <header className="mb-6 border-b bg-card">
         <TitleHeader
           variant="workspace"
           title="Events"
@@ -613,12 +612,14 @@ export function EventsList() {
             )
           }
         />
-        <div className="container">
-          <WorkspaceTabs
+        {/* The underline covers the header's border */}
+        <div className="container -mb-px">
+          <PageTabs
+            className="border-b-0"
             tabs={tabs}
-            value={view}
+            activeTab={view}
             onChange={(next) => {
-              setView(next)
+              updateUrl({ tab: next })
               setActionError(null)
             }}
           />
@@ -626,23 +627,21 @@ export function EventsList() {
       </header>
 
       <div className="container">
+        {/* develop: Country / County filters hidden; events have no county data yet */}
         <FilterBar
-          searchWidth="fixed"
-          // develop: Country / County filters hidden; events have no county data yet
-          filters={
-            <ResetFiltersButton
-              disabled={!searchTerm}
-              onClick={() => setSearchTerm("")}
-            />
-          }
           search={
             <SearchInput
-              value={searchTerm}
-              onChange={setSearchTerm}
-              placeholder="Search events..."
+              value={search.text}
+              onChange={search.setText}
+              placeholder="Search events"
             />
           }
-          meta={<>Showing {plural(activeList.length, "event")}</>}
+          count={
+            isLoadingEventRows || isPhotographerMyEventsLoading
+              ? undefined
+              : plural(activeList.length, "event")
+          }
+          onClear={search.text ? search.clear : undefined}
         />
       </div>
 
@@ -661,11 +660,12 @@ export function EventsList() {
               title="Could not load events"
               description={upcomingEventsError}
             />
+          ) : activeList.length === 0 && term ? (
+            noMatches
           ) : activeList.length === 0 ? (
             <EmptyState
               icon={<CalendarX2 />}
               title="No events available – yet"
-              description="Try adjusting your filters or search to find matching events."
             />
           ) : (
             activeList.map((event) => {
@@ -740,6 +740,8 @@ export function EventsList() {
                 <PgEventCardSkeleton key={index} hideLogo />
               ))}
             </>
+          ) : myEvents.length === 0 && term ? (
+            noMatches
           ) : myEvents.length === 0 ? (
             <EmptyState
               icon={<CalendarPlus />}
@@ -758,7 +760,7 @@ export function EventsList() {
                     : undefined
                 }
                 hideLogo={!isAdmin && view === "my"}
-                fromTab={view}
+                onOpen={handleNavigateToEvent}
               />
             ))
           )}

@@ -4,14 +4,16 @@ import { useQuery } from "@tanstack/react-query"
 import { DollarSign, LayoutGrid, List } from "lucide-react"
 
 import { formatDate, formatTime, swedishDateParts } from "@/lib/dates"
+import { plural } from "@/lib/plural"
 import { shortPhotoId } from "@/lib/shortPhotoId"
 import { cn } from "@/lib/utils"
+import { useUrlParams, useUrlSearch, validOption } from "@/hooks/useUrlParams"
 import { useAuth } from "@/context/AuthContext"
 import { useWorkspace } from "@/context/WorkspaceContext"
 import { resolveApiAssetUrl, type SaleItem } from "@/data/apiClient"
 import { salesQueryOptions } from "@/data/queries/sales"
 import type { Photo } from "@/types"
-import { Separator } from "@/components/ui/separator"
+import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
   Table,
@@ -23,9 +25,8 @@ import {
 } from "@/components/ui/table"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { EmptyState } from "@/components/EmptyState"
-import { FilterBar, ResetFiltersButton } from "@/components/FilterBar"
+import { FilterBar, FilterDropdown, NoMatches } from "@/components/FilterBar"
 import { MasonryGrid } from "@/components/MasonryGrid"
-import { ModernDropdown } from "@/components/ModernDropdown"
 import { PhotoCard, PhotoCardSkeleton } from "@/components/PhotoCard"
 import { PhotoPreviewDialog } from "@/components/PhotoPreviewDialog"
 import {
@@ -56,6 +57,15 @@ const QUALITY_SERIES = [
   { key: "commercial", label: "Commercial", color: "bg-purple-500" },
 ] as const
 
+const QUALITY_OPTIONS = [
+  { label: "All qualities", value: "all" },
+  ...QUALITY_SERIES.map((q) => ({
+    label: q.label,
+    value: q.key,
+    icon: <span className={cn("size-2 rounded-full", q.color)} />,
+  })),
+]
+
 type QualityKey = (typeof QUALITY_SERIES)[number]["key"]
 
 const PAYOUT_LABELS: Record<string, { label: string; className: string }> = {
@@ -76,6 +86,15 @@ const TABLE_COLUMNS = [
   { label: "Your share", className: "w-[11%] text-right" },
   { label: "Payout", className: "w-[15%]" },
 ]
+
+const PERIOD_OPTIONS = [
+  { label: "All time", value: "all" },
+  { label: "This month", value: "this_month" },
+  { label: "This year", value: "this_year" },
+  { label: "Last year", value: "last_year" },
+]
+
+const FILTER_DEFAULTS = { event: "all", quality: "all", period: "this_year" }
 
 const cellClass = "px-4 py-3 text-sm text-foreground/80"
 
@@ -118,10 +137,29 @@ export function SoldPhotos() {
       : null
   // First load only: a refetch keeps showing the sales
   const isLoadingSales = !sales && !loadError
-  const [selectedEventId, setSelectedEventId] = useState<string>("all")
-  const [selectedQuality, setSelectedQuality] = useState<string>("all")
-  const [selectedPeriod, setSelectedPeriod] = useState<string>("this_year")
-  const [searchQuery, setSearchQuery] = useState("")
+  const [filters, updateFilters] = useUrlParams(FILTER_DEFAULTS)
+  const selectedEventId = filters.event
+  const selectedQuality = validOption(
+    filters.quality,
+    QUALITY_OPTIONS,
+    FILTER_DEFAULTS.quality
+  )
+  const selectedPeriod = validOption(
+    filters.period,
+    PERIOD_OPTIONS,
+    FILTER_DEFAULTS.period
+  )
+  const search = useUrlSearch()
+  const searchQuery = search.text
+  const hasFilters =
+    selectedEventId !== FILTER_DEFAULTS.event ||
+    selectedQuality !== FILTER_DEFAULTS.quality ||
+    selectedPeriod !== FILTER_DEFAULTS.period ||
+    searchQuery !== ""
+  const clearFilters = () => {
+    search.clear()
+    updateFilters(FILTER_DEFAULTS)
+  }
   // List ("grid") by default: it shows each sale's payout status
   const [viewMode, setViewMode] = useState<"card" | "grid">("grid")
   const [previewSrc, setPreviewSrc] = useState<string | null>(null)
@@ -137,22 +175,6 @@ export function SoldPhotos() {
       ...Array.from(events, ([value, label]) => ({ label, value })),
     ]
   }, [allSales])
-
-  const qualityOptions = [
-    { label: "All qualities", value: "all" },
-    ...QUALITY_SERIES.map((q) => ({
-      label: q.label,
-      value: q.key,
-      icon: <span className={cn("size-2 rounded-full", q.color)} />,
-    })),
-  ]
-
-  const periodOptions = [
-    { label: "All time", value: "all" },
-    { label: "This month", value: "this_month" },
-    { label: "This year", value: "this_year" },
-    { label: "Last year", value: "last_year" },
-  ]
 
   const filteredSales = useMemo(() => {
     // Periods follow Swedish days and months, like the payouts
@@ -198,7 +220,7 @@ export function SoldPhotos() {
     () =>
       Array.from(
         new Set(allSales.map((sale) => shortPhotoId(sale.photo_id)))
-      ).map((code) => ({ label: code, value: code, type: "id" as const })),
+      ).map((code) => ({ label: code, value: code, type: "photo" as const })),
     [allSales]
   )
 
@@ -248,12 +270,6 @@ export function SoldPhotos() {
     return { labels, dataPoints, maxTotal }
   }, [paidSales, selectedPeriod])
 
-  const isResetDisabled =
-    selectedEventId === "all" &&
-    selectedQuality === "all" &&
-    selectedPeriod === "all" &&
-    searchQuery === ""
-
   const toUiPhoto = (sale: SaleItem, soldCount: number): Photo => {
     return {
       id: sale.photo_id,
@@ -288,36 +304,7 @@ export function SoldPhotos() {
       .reduce((sum, sale) => sum + sale.photographer_amount, 0),
   }
 
-  const filterDropdowns = (trend = false) => (
-    <>
-      <ModernDropdown
-        value={selectedEventId}
-        options={eventOptions}
-        onChange={setSelectedEventId}
-        label="Event"
-        placeholder="All events"
-        variant="pill"
-        className={trend ? "md:w-50" : undefined}
-      />
-      <ModernDropdown
-        value={selectedQuality}
-        options={qualityOptions}
-        onChange={setSelectedQuality}
-        label="Quality"
-        placeholder="All qualities"
-        variant="pill"
-        className={trend ? "md:w-40" : undefined}
-      />
-      <ModernDropdown
-        value={selectedPeriod}
-        options={periodOptions}
-        onChange={setSelectedPeriod}
-        label="Period"
-        variant="pill"
-        className={trend ? "md:w-40" : undefined}
-      />
-    </>
-  )
+  const refundedCount = filteredSales.length - paidSales.length
 
   if (isAdmin) {
     return (
@@ -338,23 +325,60 @@ export function SoldPhotos() {
     <div className="pb-20">
       <TitleHeader variant="workspace" title="Sales" />
 
-      <div className="relative min-h-[calc(100vh-200px)] bg-background py-10">
+      <div className="relative min-h-[calc(100vh-200px)] bg-background py-6">
         <div className="container">
+          {/* For the chart and the list below */}
+          <FilterBar
+            search={
+              <ScopedSearchBar
+                placeholder="Search photo ID"
+                options={searchOptions}
+                value={search.text}
+                onChange={search.setText}
+              />
+            }
+            filters={
+              <>
+                <FilterDropdown
+                  label="Event"
+                  value={selectedEventId}
+                  defaultValue={FILTER_DEFAULTS.event}
+                  options={eventOptions}
+                  onChange={(event) => updateFilters({ event })}
+                />
+                <FilterDropdown
+                  label="Quality"
+                  value={selectedQuality}
+                  defaultValue={FILTER_DEFAULTS.quality}
+                  options={QUALITY_OPTIONS}
+                  onChange={(quality) => updateFilters({ quality })}
+                />
+                <FilterDropdown
+                  label="Period"
+                  value={selectedPeriod}
+                  defaultValue={FILTER_DEFAULTS.period}
+                  options={PERIOD_OPTIONS}
+                  onChange={(period) => updateFilters({ period })}
+                />
+              </>
+            }
+            count={
+              sales &&
+              `${plural(paidSales.length, "sale")}${refundedCount ? ` · ${refundedCount} refunded` : ""}`
+            }
+            onClear={hasFilters ? clearFilters : undefined}
+          />
+
           {/* Sales trend card */}
           <div
             aria-busy={isLoadingSales || undefined}
-            className="mb-6 rounded-xl border bg-card p-6"
+            className="mb-8 rounded-xl border bg-card p-6"
           >
             {isLoadingSales && <span className="sr-only">Loading sales…</span>}
             <div className="mb-10 flex flex-col gap-6">
-              <div className="flex w-full items-center justify-between max-md:flex-col max-md:items-start max-md:gap-3">
-                <div className="mr-3 text-base font-semibold text-foreground">
-                  Sales trend
-                </div>
-                <div className="flex flex-wrap items-center gap-3">
-                  {filterDropdowns(true)}
-                </div>
-              </div>
+              <h2 className="text-base font-semibold text-foreground">
+                Sales trend
+              </h2>
 
               <div className="flex w-full items-center justify-between max-md:flex-col max-md:items-start max-md:gap-3">
                 <div className="flex flex-wrap items-center gap-2">
@@ -529,65 +553,32 @@ export function SoldPhotos() {
             </div>
           </div>
 
-          <Separator className="mb-8" />
-
-          <FilterBar
-            searchWidth="fixed"
-            filters={
-              <>
-                {filterDropdowns()}
-                <ResetFiltersButton
-                  disabled={isResetDisabled}
-                  onClick={() => {
-                    setSelectedEventId("all")
-                    setSelectedQuality("all")
-                    setSelectedPeriod("all")
-                    setSearchQuery("")
-                  }}
-                />
-              </>
-            }
-            search={
-              <ScopedSearchBar
-                currentValue={searchQuery}
-                onSearchChange={setSearchQuery}
-                onSelect={setSearchQuery}
-                placeholder="Search photo ID..."
-                options={searchOptions}
-              />
-            }
-            meta={
-              <div className="flex items-center gap-4">
-                Showing{" "}
-                {viewMode === "card" ? soldPhotos.length : filteredSales.length}
-                <Separator
-                  orientation="vertical"
-                  className="h-6 data-vertical:self-center"
-                />
-                <Tabs
-                  value={viewMode}
-                  onValueChange={(next) => setViewMode(next as "card" | "grid")}
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <h2 className="text-base font-semibold text-foreground">
+              Sold photos
+            </h2>
+            <Tabs
+              value={viewMode}
+              onValueChange={(next) => setViewMode(next as "card" | "grid")}
+            >
+              <TabsList className="h-auto! rounded-lg p-0.5">
+                <TabsTrigger
+                  value="card"
+                  aria-label="Card view"
+                  className="h-8 px-3 max-md:h-10"
                 >
-                  <TabsList className="h-auto! rounded-lg p-0.5">
-                    <TabsTrigger
-                      value="card"
-                      aria-label="Card view"
-                      className="h-auto px-3 py-1.5"
-                    >
-                      <LayoutGrid />
-                    </TabsTrigger>
-                    <TabsTrigger
-                      value="grid"
-                      aria-label="List view"
-                      className="h-auto px-3 py-1.5"
-                    >
-                      <List />
-                    </TabsTrigger>
-                  </TabsList>
-                </Tabs>
-              </div>
-            }
-          />
+                  <LayoutGrid />
+                </TabsTrigger>
+                <TabsTrigger
+                  value="grid"
+                  aria-label="List view"
+                  className="h-8 px-3 max-md:h-10"
+                >
+                  <List />
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
+          </div>
 
           {isLoadingSales ? (
             <MasonryGrid
@@ -602,18 +593,38 @@ export function SoldPhotos() {
               icon={<DollarSign />}
               title="Sales could not be loaded"
               description={loadError}
-            />
-          ) : filteredSales.length === 0 ? (
+            >
+              <Button
+                variant="outline"
+                size="md"
+                className="mt-3"
+                disabled={salesQuery.isFetching}
+                onClick={() => void salesQuery.refetch()}
+              >
+                Try again
+              </Button>
+            </EmptyState>
+          ) : allSales.length === 0 ? (
             <EmptyState
               icon={<DollarSign />}
-              title={
-                allSales.length === 0 ? "No sales yet" : "No results found"
-              }
-              description={
-                allSales.length === 0
-                  ? "Your sold photos will appear here once customers make a purchase."
-                  : "Try adjusting your filters to find what you're looking for."
-              }
+              title="No sales yet"
+              description="Your sold photos will appear here once customers make a purchase."
+            />
+          ) : filteredSales.length === 0 ? (
+            hasFilters ? (
+              <NoMatches
+                title="No sales match your filters"
+                onClear={clearFilters}
+              />
+            ) : (
+              <EmptyState icon={<DollarSign />} title="No sales this year" />
+            )
+          ) : viewMode === "card" && soldPhotos.length === 0 ? (
+            // The cards leave out refunded sales
+            <EmptyState
+              icon={<DollarSign />}
+              title="Only refunded sales"
+              description="The list view shows them."
             />
           ) : viewMode === "card" ? (
             <MasonryGrid isLoading={false}>
