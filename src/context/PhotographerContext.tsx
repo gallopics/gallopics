@@ -7,6 +7,7 @@ import React, {
 } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 
+import { fromSwedishTime } from "@/lib/dates"
 import {
   UploadSessionStore,
   type UploadFile,
@@ -149,6 +150,9 @@ const readUint16 = (view: DataView, offset: number, littleEndian: boolean) =>
 const readUint32 = (view: DataView, offset: number, littleEndian: boolean) =>
   view.getUint32(offset, littleEndian)
 
+// EXIF times have no time zone. Photographers set their camera to Swedish time
+// (see /clock), so the computer's own zone must not matter. The optional EXIF
+// offset is not used: it is the camera's zone setting, which is often wrong.
 const parseExifDateTime = (value: string) => {
   const match = value
     .trim()
@@ -156,16 +160,17 @@ const parseExifDateTime = (value: string) => {
   if (!match) return null
 
   const [, year, month, day, hour, minute, second] = match
-  const date = new Date(
+  // The camera's clock was never set
+  if (Number(year) === 0) return null
+
+  return fromSwedishTime(
     Number(year),
     Number(month) - 1,
     Number(day),
     Number(hour),
     Number(minute),
     Number(second)
-  )
-
-  return Number.isNaN(date.getTime()) ? null : date.toISOString()
+  ).toISOString()
 }
 
 const readExifAscii = (

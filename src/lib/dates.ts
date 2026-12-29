@@ -65,8 +65,34 @@ export const formatEventDate = (
 ) => formatDate(value, { ...options, timeZone: SWEDISH_TIME_ZONE })
 
 /** "09:15" in Swedish time (event times). */
-export const formatEventTime = (value: DateInput) =>
-  format(value, { ...TIME_OPTIONS, timeZone: SWEDISH_TIME_ZONE })
+export const formatEventTime = (
+  value: DateInput,
+  options?: Intl.DateTimeFormatOptions
+) => format(value, { ...TIME_OPTIONS, ...options, timeZone: SWEDISH_TIME_ZONE })
+
+/** What a clock and calendar in Sweden show at a moment. Month is 0-11. */
+function swedishParts(time: Date | number) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: SWEDISH_TIME_ZONE,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "numeric",
+    minute: "numeric",
+    second: "numeric",
+  }).formatToParts(time)
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    Number(parts.find((p) => p.type === type)?.value)
+  return {
+    year: part("year"),
+    month: part("month") - 1,
+    day: part("day"),
+    hour: part("hour"),
+    minute: part("minute"),
+    second: part("second"),
+  }
+}
 
 /** Year, month (0-11) and day of a moment in Swedish time, for grouping sales. */
 export function swedishDateParts(
@@ -74,13 +100,27 @@ export function swedishDateParts(
 ): { year: number; month: number; day: number } | null {
   const date = toDate(value)
   if (!date) return null
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: SWEDISH_TIME_ZONE,
-    year: "numeric",
-    month: "numeric",
-    day: "numeric",
-  }).formatToParts(date)
-  const part = (type: Intl.DateTimeFormatPartTypes) =>
-    Number(parts.find((p) => p.type === type)?.value)
-  return { year: part("year"), month: part("month") - 1, day: part("day") }
+  const { year, month, day } = swedishParts(date)
+  return { year, month, day }
+}
+
+/** How far Swedish time is ahead of UTC at a moment, in ms (1 or 2 hours). */
+function swedishOffset(time: number): number {
+  const { year, month, day, hour, minute, second } = swedishParts(time)
+  return Date.UTC(year, month, day, hour, minute, second) - time
+}
+
+/** The moment when a clock in Sweden shows this time. Month is 0-11, as in Date.UTC. */
+export function fromSwedishTime(
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+  minute: number,
+  second: number
+): Date {
+  const wallClock = Date.UTC(year, month, day, hour, minute, second)
+  // Twice: near a summer/winter time change the first offset can be the wrong one
+  const estimate = wallClock - swedishOffset(wallClock)
+  return new Date(wallClock - swedishOffset(estimate))
 }
