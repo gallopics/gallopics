@@ -32,7 +32,7 @@ export function NoIndexMeta() {
 export function StaticPageMeta({
   page,
 }: {
-  page: "home" | "faq" | "privacy" | "terms"
+  page: "home" | "faq" | "privacy" | "terms" | "clock"
 }) {
   return <PageMeta {...seoTexts[page]} />
 }

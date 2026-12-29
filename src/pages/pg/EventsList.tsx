@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
-import { useLocation, useNavigate } from "react-router"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { Link, useLocation, useNavigate } from "react-router"
 import { useAuth as useClerkAuth } from "@clerk/clerk-react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
@@ -7,6 +7,7 @@ import {
   CalendarPlus,
   CalendarX2,
   Check,
+  Clock,
   Download,
   Mail,
   ShieldCheck,
@@ -35,7 +36,7 @@ import {
 } from "@/data/queries/photographer"
 import type { EventData } from "@/types"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import {
   Dialog,
   DialogBody,
@@ -599,7 +600,17 @@ export function EventsList() {
                 <Download />
                 Import from Equipe
               </Button>
-            ) : undefined
+            ) : (
+              <Link
+                to="/clock"
+                className={cn(
+                  buttonVariants({ variant: "outline", size: "md" })
+                )}
+              >
+                <Clock />
+                Camera clock
+              </Link>
+            )
           }
         />
         <div className="container">
@@ -792,7 +803,7 @@ export function EventsList() {
   )
 }
 
-// Ida's reminder text (exact wording), one icon per point
+// One icon per point. The first three are agreed wording: don't change them
 const BOOKING_REMINDER_POINTS = [
   {
     icon: Mail,
@@ -805,6 +816,11 @@ const BOOKING_REMINDER_POINTS = [
   {
     icon: ShieldCheck,
     text: "Gallopics cannot guarantee that photography is permitted at every event, so please make sure you have received the organizer's approval in advance.",
+  },
+  {
+    icon: Clock,
+    text: "Set your camera clock before the show.",
+    link: { to: "/clock", label: "Open camera clock →" },
   },
 ]
 
@@ -821,6 +837,8 @@ function BookingReminderDialog({
   onClose: () => void
   eventName?: string
 }) {
+  const gotItRef = useRef<HTMLButtonElement>(null)
+
   return (
     <Dialog
       open={open}
@@ -830,7 +848,12 @@ function BookingReminderDialog({
       // Must be acknowledged: a stray tap outside shouldn't hide it. Esc still closes.
       disablePointerDismissal
     >
-      <DialogContent showCloseButton={false} className="sm:max-w-110">
+      <DialogContent
+        showCloseButton={false}
+        // Not the clock link, which would be the first focusable element
+        initialFocus={gotItRef}
+        className="sm:max-w-110"
+      >
         <DialogBody className="flex flex-col gap-5">
           <div className="flex items-center gap-3.5">
             {/* Green darkened 30% so the check reads well on the pale circle */}
@@ -857,20 +880,38 @@ function BookingReminderDialog({
               render={<div />}
               className="flex flex-col gap-3.5 leading-normal text-foreground/75"
             >
-              {BOOKING_REMINDER_POINTS.map(({ icon: Icon, text }) => (
+              {BOOKING_REMINDER_POINTS.map(({ icon: Icon, text, link }) => (
                 <p key={text} className="flex items-start gap-3">
                   <Icon
                     className="mt-0.5 size-4.5 shrink-0 text-primary"
                     aria-hidden="true"
                   />
-                  <span>{text}</span>
+                  <span>
+                    {text}
+                    {link && (
+                      <>
+                        {" "}
+                        <Link
+                          to={link.to}
+                          // New tab: the reminder stays open
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-semibold text-primary underline-offset-4 hover:underline"
+                        >
+                          {link.label}
+                        </Link>
+                      </>
+                    )}
+                  </span>
                 </p>
               ))}
             </DialogDescription>
           </div>
         </DialogBody>
         <DialogFooter>
-          <DialogClose render={<Button />}>Got it</DialogClose>
+          <DialogClose ref={gotItRef} render={<Button />}>
+            Got it
+          </DialogClose>
         </DialogFooter>
       </DialogContent>
     </Dialog>
