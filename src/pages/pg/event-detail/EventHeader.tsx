@@ -6,8 +6,8 @@ import type { PgEvent } from "@/context/PhotographerContext"
 import { useWorkspace } from "@/context/WorkspaceContext"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { ActionCluster } from "@/components/HeaderActions"
+import { PageTabs } from "@/components/PageTabs"
 import { TitleHeader } from "@/components/TitleHeader"
-import { WorkspaceTabs } from "@/components/WorkspaceTabs"
 
 /** Title with back and info buttons, the public page link and the published count */
 export function EventHeader({
@@ -21,8 +21,8 @@ export function EventHeader({
 }) {
   const { basePath } = useWorkspace()
   const location = useLocation()
-  // The Events tab to go back to
-  const fromTab = (location.state as { fromTab?: string } | null)?.fromTab
+  // The events list with its tab and search
+  const from = (location.state as { from?: string } | null)?.from
   return (
     <TitleHeader
       compact
@@ -32,8 +32,7 @@ export function EventHeader({
         // Back and info look 26px; their ::after makes a 44px tap target
         <div className="flex items-center gap-2">
           <Link
-            to={`${basePath}/events`}
-            state={{ tab: fromTab }}
+            to={from ?? `${basePath}/events`}
             className={cn(
               buttonVariants({ variant: "ghost", size: "icon-sm" }),
               "relative size-6.5 after:absolute after:-inset-2.25"
@@ -64,7 +63,7 @@ export function EventHeader({
           {basePath === "/pg" && (
             <Link
               to={`/event/${event.id}`}
-              className={buttonVariants({ variant: "outline" })}
+              className={cn(buttonVariants({ variant: "outline" }))}
             >
               View public page
             </Link>
@@ -84,14 +83,6 @@ export function EventHeader({
 }
 
 export type EventTab = "uploads" | "classes"
-
-function TabCount({ children }: { children: React.ReactNode }) {
-  return (
-    <span className="inline-flex h-4.5 min-w-5 items-center justify-center rounded-full border border-transparent bg-background px-1.5 text-xs font-bold text-muted-foreground in-data-active:border-primary/20 in-data-active:bg-primary/10 in-data-active:text-primary">
-      {children}
-    </span>
-  )
-}
 
 /** The Uploads and Classes tabs with their counts, and the Upload button */
 export function UploadsTabRow({
@@ -113,39 +104,26 @@ export function UploadsTabRow({
   return (
     <div className="border-b bg-card/95 backdrop-blur-sm">
       <div className="container flex items-center">
-        <WorkspaceTabs
-          // old .tab-btn: 14px 24px padding, 14px/21px, 2px underline overlapping the row border
-          // Two tabs and the Upload button fit 393px with 16px side padding
-          triggerClassName="-mb-px group-data-[variant=line]/tabs-list:h-auto group-data-[variant=line]/tabs-list:px-6 max-sm:group-data-[variant=line]/tabs-list:px-2 group-data-[variant=line]/tabs-list:pt-3.5 group-data-[variant=line]/tabs-list:pb-4 group-data-[variant=line]/tabs-list:leading-normal"
-          tabs={[
-            {
-              value: "uploads",
-              label: (
-                <>
-                  Uploads
-                  <TabCount>{count}</TabCount>
-                </>
-              ),
-            },
-            ...(classCount !== undefined
-              ? [
-                  {
-                    value: "classes" as const,
-                    label: (
-                      <>
-                        Classes
-                        {classCount !== null && (
-                          <TabCount>{classCount}</TabCount>
-                        )}
-                      </>
-                    ),
-                  },
-                ]
-              : []),
-          ]}
-          value={tab}
-          onChange={onTabChange}
-        />
+        {/* The underline covers the row's border */}
+        <div className="-mb-px">
+          <PageTabs
+            className="border-b-0"
+            tabs={[
+              { id: "uploads", label: "Uploads", count },
+              ...(classCount !== undefined
+                ? [
+                    {
+                      id: "classes" as const,
+                      label: "Classes",
+                      count: classCount ?? undefined,
+                    },
+                  ]
+                : []),
+            ]}
+            activeTab={tab}
+            onChange={onTabChange}
+          />
+        </div>
 
         {/* Brand pill at the old 36px height; hidden when the booking was cancelled */}
         {canUpload && (

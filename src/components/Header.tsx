@@ -45,10 +45,12 @@ const iconButtonClass =
   "relative shadow-[0_1px_2px_rgba(0,0,0,0.04)] duration-200 hover:scale-105 hover:border-border hover:shadow-[0_2px_4px_rgba(0,0,0,0.05)] aria-expanded:border-border"
 
 export function Header({
+  query,
   searchEvents,
   eventSearchIndex,
   eventMatches,
   isSearching,
+  searchFailed,
   onSearchChange,
 }: EventSearchProps = {}) {
   const scrolled = useScrolled()
@@ -59,17 +61,21 @@ export function Header({
   const headerSearch = useEventSearch(headerQuery)
   const search: EventSearchProps = searchEvents
     ? {
+        query,
         searchEvents,
         eventSearchIndex,
         eventMatches,
         isSearching,
+        searchFailed,
         onSearchChange,
       }
     : {
+        query: headerQuery,
         searchEvents: headerSearch.filteredEvents,
         eventSearchIndex: headerSearch.eventSearchIndex,
         eventMatches: headerSearch.eventMatches,
         isSearching: headerSearch.isSearchingPhotoMetadata,
+        searchFailed: headerSearch.photoSearchFailed,
         onSearchChange: setHeaderQuery,
       }
 
@@ -159,11 +165,13 @@ export function Header({
             <div className="relative ml-auto flex flex-wrap items-center justify-end gap-1.5 min-[480px]:gap-3">
               <ModernSearchBar
                 collapsible
+                query={search.query ?? ""}
+                onSearchChange={(value) => search.onSearchChange?.(value)}
                 eventOptions={search.searchEvents}
                 eventSearchIndex={search.eventSearchIndex}
                 eventMatches={search.eventMatches}
                 isSearching={search.isSearching}
-                onSearchChange={search.onSearchChange}
+                searchFailed={search.searchFailed}
               />
 
               {!isLoaded ? null : isAuthenticated ? (

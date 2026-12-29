@@ -13,7 +13,7 @@ export function FilterSidebar({
   onChange: (chipId: string) => void
 }) {
   return (
-    <div className="w-55 shrink-0 self-start pt-3 max-md:w-full">
+    <div className="w-55 shrink-0 self-start max-md:mb-2 max-md:w-full">
       <div className="flex w-full flex-col items-stretch gap-2 pr-2 max-md:flex-row max-md:overflow-x-auto max-md:pr-0 max-md:pb-1">
         {chips.map((chip) => (
           <FilterChip
@@ -35,6 +35,10 @@ export function FilterSidebar({
             }
             variant="filterCount"
             count={chip.count}
+            // The active chip and "All" stay usable: they turn the filter off
+            disabled={
+              chip.count === 0 && chip.id !== ALL_CHIP && chip.id !== activeChip
+            }
           />
         ))}
       </div>

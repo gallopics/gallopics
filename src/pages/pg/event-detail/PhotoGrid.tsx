@@ -13,17 +13,8 @@ import { PhotoCard, PhotoCardSkeleton } from "@/components/PhotoCard"
 export const photoGridClass =
   "grid w-full grid-cols-[repeat(auto-fill,minmax(220px,280px))] justify-center gap-4 pb-8"
 
-/** What the empty grid says: no search hit, an empty folder or no uploads */
-export function emptyGridText(
-  searchTerm: string,
-  folder: string,
-  canUploadPhotos: boolean
-) {
-  if (searchTerm)
-    return {
-      title: "No results found",
-      description: `No photos match "${searchTerm}"`,
-    }
+/** What the empty grid says without filters: an empty folder or no uploads */
+export function emptyGridText(folder: string, canUploadPhotos: boolean) {
   const title = "No photos here"
   if (folder !== ALL_FOLDERS && folder !== UNCATEGORISED)
     return {

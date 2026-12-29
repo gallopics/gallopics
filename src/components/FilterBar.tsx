@@ -1,93 +1,133 @@
-import { RotateCcw } from "lucide-react"
+import { useRef } from "react"
+import { SearchX } from "lucide-react"
 
-import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
+import { EmptyState } from "@/components/EmptyState"
+import {
+  ModernDropdown,
+  type DropdownOption,
+} from "@/components/ModernDropdown"
 
 interface FilterBarProps {
-  /** Filter chips / dropdowns, ending with the reset button */
-  filters: React.ReactNode
-  /** Scoped search field */
-  search?: React.ReactNode
-  /** Short text at the end of the row, e.g. "Showing 24 photos" */
-  meta?: React.ReactNode
-  /**
-   * `fill`: search takes the remaining width (old public pages);
-   * `fixed`: max 520px (old workspace pages with shared-filters.css)
-   */
-  searchWidth?: "fill" | "fixed" | "compact"
+  search: React.ReactNode
+  /** FilterDropdowns */
+  filters?: React.ReactNode
+  /** What is shown, e.g. "24 photos"; leave out while loading */
+  count?: React.ReactNode
+  /** Resets the search and the dropdowns; only while one of them is on */
+  onClear?: () => void
+  /** At the end of the count line, e.g. "Select all" */
+  actions?: React.ReactNode
+  /** Takes the place of the count line, e.g. while photos are selected */
+  summary?: React.ReactNode
 }
 
 /**
- * Filters left, search right (old `.filter-container`).
- * Mobile: filters become a swipeable strip, search moves below.
+ * The filters above every list: search, dropdowns, then a line with the count.
+ * Two rows beside the list (no wrapper), so `summary` can stick while it scrolls.
  */
 export function FilterBar({
-  filters,
   search,
-  meta,
-  searchWidth = "fill",
+  filters,
+  count,
+  onClear,
+  actions,
+  summary,
 }: FilterBarProps) {
+  const countRef = useRef<HTMLDivElement>(null)
+
   return (
-    // old .filters-wrapper: margin 24px top + bottom (shared-filters.css is imported globally, so public pages too)
-    <div className="my-6">
-      <div
-        className={cn(
-          "flex w-full items-center justify-between max-md:flex-col max-md:items-start",
-          // old index.css .filter-container (public) gap 16 / shared-filters.css (workspace) gap 12
-          searchWidth === "fixed" ? "gap-3" : "gap-4 max-md:gap-3"
-        )}
-      >
-        <div
-          className={cn(
-            // old .filter-group gap: 12px on public pages, 8px on workspace pages
-            searchWidth === "fixed" ? "gap-2" : "gap-3 max-md:gap-2",
-            "flex flex-wrap items-center max-md:-mr-4 max-md:w-[calc(100%+16px)] max-md:scrollbar-none max-md:flex-nowrap max-md:overflow-x-auto max-md:mask-[linear-gradient(to_right,black_85%,transparent_100%)] max-md:pr-4 max-md:pb-2 max-md:*:shrink-0 max-md:[&::-webkit-scrollbar]:hidden"
-          )}
-        >
-          {filters}
-        </div>
-        {search && (
-          <div
-            className={cn(
-              "max-md:mt-1 max-md:w-full max-md:flex-none",
-              searchWidth === "fixed"
-                ? "min-w-70 flex-[0_1_520px]"
-                : searchWidth === "compact"
-                  ? "min-w-50 flex-[0_1_400px]"
-                  : "min-w-50 flex-[1_1_auto]"
-            )}
-          >
-            {search}
-          </div>
-        )}
-        {meta && (
-          <div className="text-[0.8125rem] font-medium whitespace-nowrap text-muted-foreground max-md:mt-1 max-md:ml-1 max-md:text-xs">
-            {meta}
-          </div>
-        )}
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="w-100 max-w-full max-md:w-full">{search}</div>
+        {filters}
       </div>
-    </div>
+      {summary ?? (
+        <div className="my-3 flex min-h-9 items-center justify-between gap-3 max-md:my-2 max-md:min-h-11">
+          <div
+            ref={countRef}
+            tabIndex={-1}
+            className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground outline-none"
+          >
+            <span role="status">{count}</span>
+            {onClear && (
+              <>
+                {count && <span aria-hidden="true">·</span>}
+                <Button
+                  variant="link"
+                  size="sm"
+                  className="px-0 text-sm font-medium max-md:h-11"
+                  onClick={() => {
+                    // The button goes away: keep the keyboard focus here
+                    countRef.current?.focus()
+                    onClear()
+                  }}
+                >
+                  Clear filters
+                </Button>
+              </>
+            )}
+          </div>
+          {actions}
+        </div>
+      )}
+    </>
   )
 }
 
-export function ResetFiltersButton({
-  disabled,
-  onClick,
-}: {
+interface FilterDropdownProps {
+  /** Read out with the value, e.g. "Class: 1. 60 cm" */
+  label: string
+  value: string
+  /** The value that filters nothing (or the page's normal view) */
+  defaultValue: string
+  options: DropdownOption[]
+  onChange: (value: string) => void
   disabled?: boolean
-  onClick: () => void
+}
+
+/** A one-value filter; blue while it isn't on its default */
+export function FilterDropdown({
+  value,
+  defaultValue,
+  options,
+  ...props
+}: FilterDropdownProps) {
+  return (
+    <ModernDropdown
+      variant="pill"
+      value={value}
+      options={options}
+      active={value !== defaultValue}
+      // The picked option's name can still be loading
+      placeholder={props.label}
+      showSearch={options.length > 10}
+      className="max-w-full md:max-w-85"
+      contentClassName="max-w-[min(340px,calc(100vw-32px))]"
+      wrapLabels
+      {...props}
+    />
+  )
+}
+
+/** The filters leave nothing to show */
+export function NoMatches({
+  title,
+  onClear,
+}: {
+  /** e.g. "No photos match your filters" */
+  title: string
+  onClear: () => void
 }) {
   return (
-    <Button
-      variant="outline"
-      size="icon"
-      title="Reset filters"
-      aria-label="Reset filters"
-      disabled={disabled}
-      onClick={onClick}
-      className="size-10 shrink-0 text-muted-foreground hover:-rotate-30 active:-rotate-180 disabled:opacity-35 max-md:mr-4"
+    <EmptyState
+      icon={<SearchX />}
+      title={title}
+      className="rounded-xl border bg-card"
     >
-      <RotateCcw className="size-4.5" />
-    </Button>
+      <Button variant="outline" size="md" className="mt-3" onClick={onClear}>
+        Clear filters
+      </Button>
+    </EmptyState>
   )
 }

@@ -357,7 +357,7 @@ export function mapApiScheduleToDailySchedule(
 
 export function buildApiEventDetail(
   event: ApiEvent,
-  schedule?: DailySchedule[]
+  schedule: DailySchedule[] = []
 ): EventDetail {
   const endDate = event.end_date || event.start_date
   const discipline = formatLabel(event.discipline) || "Equestrian"
@@ -392,31 +392,7 @@ export function buildApiEventDetail(
   return {
     meetingId: event.id,
     meeting,
-    schedule:
-      schedule && schedule.length > 0
-        ? schedule
-        : [
-            {
-              date: event.start_date,
-              arenas: [
-                {
-                  id: `${event.id}-arena`,
-                  name: meeting.venueName || "Main Arena",
-                  position: 1,
-                  competitions: [
-                    {
-                      classSectionId: `${event.id}-class`,
-                      name: discipline,
-                      startTime: "09:00",
-                      position: 1,
-                      discipline,
-                      entriesCount: 0,
-                    },
-                  ],
-                },
-              ],
-            },
-          ],
+    schedule,
   }
 }
 

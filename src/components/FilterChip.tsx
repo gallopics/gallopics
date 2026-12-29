@@ -12,7 +12,7 @@ interface FilterChipProps {
   variant?: "default" | "filterCount"
   /** Count shown in the badge (filterCount variant) */
   count?: number
-  /** Disabled chip (filterCount variant also disables itself when count is 0) */
+  /** Disabled chip (filterCount variant only) */
   disabled?: boolean
   accent?: "red"
 }
@@ -29,7 +29,6 @@ export function FilterChip({
   accent,
 }: FilterChipProps) {
   if (variant === "filterCount") {
-    const isDisabled = disabled || count === 0
     const isRed = accent === "red" && !isActive
 
     return (
@@ -37,7 +36,7 @@ export function FilterChip({
         variant="outline"
         pressed={isActive}
         onPressedChange={() => onClick()}
-        disabled={isDisabled}
+        disabled={disabled}
         className={cn(
           "gap-1.5 pr-2.5 pl-3.5 text-[0.8125rem]",
           "aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary/90",

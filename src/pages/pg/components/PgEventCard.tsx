@@ -1,8 +1,5 @@
-import { useNavigate } from "react-router"
-
 import { cn } from "@/lib/utils"
 import type { PgEvent } from "@/context/PhotographerContext"
-import { useWorkspace } from "@/context/WorkspaceContext"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -10,7 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 interface PgEventCardProps {
   event: PgEvent
   onCancelBooking?: (event: PgEvent, e: React.MouseEvent) => void
-  fromTab?: string
+  onOpen: (eventId: string) => void
   hideLogo?: boolean
 }
 
@@ -18,16 +15,11 @@ interface PgEventCardProps {
 export function PgEventCard({
   event,
   onCancelBooking,
-  fromTab,
+  onOpen,
   hideLogo = false,
 }: PgEventCardProps) {
-  const { basePath } = useWorkspace()
-  const navigate = useNavigate()
   const hasCover = !!event.coverImage
-  const open = () =>
-    navigate(`${basePath}/events/${event.id}`, {
-      state: { fromTab: fromTab ?? "my" },
-    })
+  const open = () => onOpen(event.id)
 
   return (
     <div

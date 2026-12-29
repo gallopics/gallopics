@@ -100,6 +100,9 @@ const PrivacyPage = lazy(() =>
 const TermsPage = lazy(() =>
   import("@/pages/TermsPage").then((m) => ({ default: m.TermsPage }))
 )
+const ClockPage = lazy(() =>
+  import("@/pages/ClockPage").then((m) => ({ default: m.ClockPage }))
+)
 
 // Workspace pages, served under both /pg and /admin (same pages, role-checked)
 /** Admins see all public photos of an event; photographers manage their own */
@@ -285,6 +288,15 @@ function App() {
                       <>
                         <StaticPageMeta page="terms" />
                         <TermsPage />
+                      </>
+                    }
+                  />
+                  <Route
+                    path="/clock"
+                    element={
+                      <>
+                        <StaticPageMeta page="clock" />
+                        <ClockPage />
                       </>
                     }
                   />

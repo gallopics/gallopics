@@ -183,7 +183,11 @@ function ImageProfileContent({
     typeof location.state === "object" &&
     location.state !== null &&
     "eventReturnState" in location.state
-      ? (location.state.eventReturnState as Record<string, unknown>)
+      ? (location.state.eventReturnState as {
+          from: string
+          /** The event page's filters, e.g. "?q=Allegro" */
+          eventSearch: string
+        })
       : undefined
   const { data: apiPhotographer = null } = useQuery({
     ...publicPhotographerQueryOptions(photo.photographerId ?? ""),
@@ -251,10 +255,11 @@ function ImageProfileContent({
 
     if (from === "epro" && eventIdParam) {
       items.push({
-        label: photo.event,
+        // Known at once from the event page; after a reload it loads
+        label: event?.name ?? "Event",
         onClick: () =>
           navigate(
-            `/event/${eventIdParam}`,
+            `/event/${eventIdParam}${eventReturnState?.eventSearch ?? ""}`,
             eventReturnState ? { state: eventReturnState } : undefined
           ),
       })
@@ -277,7 +282,14 @@ function ImageProfileContent({
     }
 
     return items
-  }, [from, eventIdParam, photo, navigate, showCheckout, eventReturnState])
+  }, [
+    from,
+    eventIdParam,
+    event?.name,
+    navigate,
+    showCheckout,
+    eventReturnState,
+  ])
 
   // Quality Selector Options
   const qualityOptions = useMemo(() => {

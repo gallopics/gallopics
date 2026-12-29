@@ -33,6 +33,11 @@ export const seoTexts = {
     description:
       "Villkoren för att använda Gallopics och köpa tävlingsbilder från ridtävlingar.",
   },
+  clock: {
+    title: "Kameraklocka för tävlingsfotografer | Gallopics",
+    description:
+      "Se svensk tid med sekunder och ställ kamerans klocka före tävlingen, så att dina bilder kopplas till rätt ryttare och hästar.",
+  },
   /** Private, loading and not-found pages: a plain title, no SEO texts */
   plainTitle: "Gallopics",
 } satisfies Record<string, MetaTexts | string>
