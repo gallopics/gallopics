@@ -367,7 +367,7 @@ export function EventProfile() {
             {canManagePhotos && (
               <Link
                 to={`/pg/events/${meeting.id}`}
-                className={buttonVariants({ variant: "outline" })}
+                className={cn(buttonVariants({ variant: "outline" }))}
               >
                 Manage my photos
               </Link>

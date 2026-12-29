@@ -64,7 +64,7 @@ export function EventHeader({
           {basePath === "/pg" && (
             <Link
               to={`/event/${event.id}`}
-              className={buttonVariants({ variant: "outline" })}
+              className={cn(buttonVariants({ variant: "outline" }))}
             >
               View public page
             </Link>
