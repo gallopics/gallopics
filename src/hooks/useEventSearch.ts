@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import {
   useQueries,
   useQuery,
+  useQueryClient,
   type UseQueryResult,
 } from "@tanstack/react-query"
 
 import type { EventMatch } from "@/lib/eventSearchLink"
 import type { ApiPhoto } from "@/data/apiClient"
 import {
+  eventKeys,
   eventPhotoSearchQueryOptions,
   eventsListQueryOptions,
 } from "@/data/queries/events"
@@ -19,6 +21,8 @@ interface PhotoSearchResult {
   matches: Record<string, EventMatch>
   /** Per event: the query and the found photos' tag text, for the search bar */
   searchIndex: Record<string, string>
+  /** Some events couldn't be searched, so matches may be missing */
+  failed: boolean
 }
 
 const NO_EVENTS: EventData[] = []
@@ -29,6 +33,7 @@ const NO_SEARCH: PhotoSearchResult = {
   matchedIds: {},
   matches: {},
   searchIndex: {},
+  failed: false,
 }
 
 /** How well a tag value matches the query (higher is better) */
@@ -65,7 +70,7 @@ function getBestMatch(
 /** The matches of one finished search, from each event's found photos */
 function toPhotoSearchResult(
   query: string,
-  results: Array<readonly [string, ApiPhoto[]]>
+  results: Array<readonly [string, ApiPhoto[] | undefined]>
 ): PhotoSearchResult {
   const lowerQuery = query.toLowerCase()
   const result: PhotoSearchResult = {
@@ -73,10 +78,11 @@ function toPhotoSearchResult(
     matchedIds: {},
     matches: {},
     searchIndex: {},
+    failed: results.some(([, photos]) => !photos),
   }
 
   results.forEach(([eventId, photos]) => {
-    if (photos.length === 0) return
+    if (!photos?.length) return
     result.matchedIds[eventId] = true
     const match = getBestMatch(photos, lowerQuery)
     if (match) result.matches[eventId] = match
@@ -101,6 +107,7 @@ function toPhotoSearchResult(
  * Used by the home page and the header search on every other page.
  */
 export function useEventSearch(searchQuery: string) {
+  const queryClient = useQueryClient()
   // Same list for everyone, admins included: only events with photos
   const eventsQuery = useQuery(eventsListQueryOptions(true))
   const events = eventsQuery.data ?? NO_EVENTS
@@ -130,7 +137,8 @@ export function useEventSearch(searchQuery: string) {
   // Search the photos' tags (rider, horse, class, photographer) of each event
   const combineSearch = useCallback(
     (results: UseQueryResult<ApiPhoto[]>[]) =>
-      results.length > 0 && results.every((result) => result.isSuccess)
+      // One event failing doesn't hide the matches of the others
+      results.length > 0 && results.every((result) => !result.isPending)
         ? toPhotoSearchResult(
             photoSearchQuery,
             results.map(
@@ -178,8 +186,19 @@ export function useEventSearch(searchQuery: string) {
     )
   }, [events, needsPhotoSearch, photoSearch.matches, trimmedQuery])
   const eventSearchIndex = photoSearch.searchIndex
+  // A failed search counts as running again while it is retried
   const isSearchingPhotoMetadata =
-    needsPhotoSearch && photoSearch.query !== trimmedQuery
+    needsPhotoSearch &&
+    (photoSearch.query !== trimmedQuery ||
+      (photoSearch.failed && !finishedSearch))
+  const photoSearchFailed =
+    needsPhotoSearch && photoSearch.failed && !isSearchingPhotoMetadata
+  const retryPhotoSearch = () =>
+    void queryClient.refetchQueries({
+      queryKey: eventKeys.all,
+      type: "active",
+      predicate: (query) => query.state.status === "error",
+    })
 
   const filteredEvents = useMemo(() => {
     const query = trimmedQuery.toLowerCase()
@@ -212,5 +231,7 @@ export function useEventSearch(searchQuery: string) {
     eventSearchIndex,
     eventMatches,
     isSearchingPhotoMetadata,
+    photoSearchFailed,
+    retryPhotoSearch,
   }
 }

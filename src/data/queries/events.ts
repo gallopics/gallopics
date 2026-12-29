@@ -60,28 +60,22 @@ async function fetchAllEventPhotos(eventId: string) {
 
 /** Photos of one event that match the query (tags, or photographer name) */
 async function searchEventPhotos(eventId: string, query: string) {
-  try {
-    const [searchedPhotos, galleryPage] = await Promise.all([
-      api.searchGallery(eventId, query),
-      api.getEventGallery(eventId, 1, 25),
+  const [searchedPhotos, galleryPage] = await Promise.all([
+    api.searchGallery(eventId, query),
+    api.getEventGallery(eventId, 1, 25),
+  ])
+  const photographerMatches = galleryPage.items.filter((photo) =>
+    (photo.photographer_display_name || "")
+      .toLowerCase()
+      .includes(query.toLowerCase())
+  )
+  const photosById = new Map(
+    [...searchedPhotos, ...photographerMatches].map((photo) => [
+      photo.id,
+      photo,
     ])
-    const photographerMatches = galleryPage.items.filter((photo) =>
-      (photo.photographer_display_name || "")
-        .toLowerCase()
-        .includes(query.toLowerCase())
-    )
-    const photosById = new Map(
-      [...searchedPhotos, ...photographerMatches].map((photo) => [
-        photo.id,
-        photo,
-      ])
-    )
-    return Array.from(photosById.values())
-  } catch (error) {
-    // One event failing should not hide the matches of the others
-    console.warn(`Failed to search photo metadata for event ${eventId}`, error)
-    return [] as ApiPhoto[]
-  }
+  )
+  return Array.from(photosById.values())
 }
 
 export const eventsListQueryOptions = (hasPhotos: boolean) =>
@@ -148,7 +142,7 @@ export const eventGallerySummaryQueryOptions = (eventId: string) =>
     queryFn: () => api.getEventGallerySummary(eventId),
   })
 
-/** An event's photos matching a search (never fails: errors give no matches) */
+/** An event's photos matching a search */
 export const eventPhotoSearchQueryOptions = (eventId: string, query: string) =>
   queryOptions({
     queryKey: eventKeys.search(eventId, query),

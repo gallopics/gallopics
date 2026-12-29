@@ -12,7 +12,9 @@ import {
 } from "lucide-react"
 
 import { notify } from "@/lib/notify"
+import { matchesPhotoSearch } from "@/lib/photoSearch"
 import { plural } from "@/lib/plural"
+import { useUrlParams, useUrlSearch } from "@/hooks/useUrlParams"
 import { api, ApiError } from "@/data/apiClient"
 import { mapApiEventToEventData, mapApiPhotoToPhoto } from "@/data/eventsApi"
 import {
@@ -32,9 +34,8 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Skeleton } from "@/components/ui/skeleton"
 import { EmptyState } from "@/components/EmptyState"
-import { FilterBar, ResetFiltersButton } from "@/components/FilterBar"
+import { FilterBar, FilterDropdown, NoMatches } from "@/components/FilterBar"
 import { ActionCluster } from "@/components/HeaderActions"
-import { ModernDropdown } from "@/components/ModernDropdown"
 import {
   GlassButton,
   PhotoCard,
@@ -46,19 +47,10 @@ import { TitleHeader } from "@/components/TitleHeader"
 import { EventDetailsDialog } from "@/pages/pg/components/EventDetailsDialog"
 
 const ALL_PHOTOGRAPHERS = ""
+const FILTER_DEFAULTS = { photographer: ALL_PHOTOGRAPHERS }
 
 const photoGridClass =
   "grid w-full grid-cols-[repeat(auto-fill,minmax(220px,280px))] justify-center gap-4 pb-8"
-
-/** Search in the grid: rider, horse, class, photographer and photo ID */
-const matchesPhotoSearch = (photo: Photo, term: string) =>
-  [
-    photo.rider,
-    photo.horse,
-    photo.className,
-    photo.photographer,
-    photo.id,
-  ].some((value) => value?.toLowerCase().includes(term))
 
 /**
  * An event as admins see it: every public photo of every photographer, read
@@ -70,10 +62,10 @@ export function AdminEventDetail() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const location = useLocation()
-  const fromTab = (location.state as { fromTab?: string } | null)?.fromTab
+  const from = (location.state as { from?: string } | null)?.from
 
-  const [photographer, setPhotographer] = useState(ALL_PHOTOGRAPHERS)
-  const [searchTerm, setSearchTerm] = useState("")
+  const [{ photographer }, updateFilters] = useUrlParams(FILTER_DEFAULTS)
+  const search = useUrlSearch()
   const [previewPhoto, setPreviewPhoto] = useState<Photo | null>(null)
   const [showInfoModal, setShowInfoModal] = useState(false)
 
@@ -114,27 +106,37 @@ export function AdminEventDetail() {
     return photosQuery.data.map((photo) => mapApiPhotoToPhoto(photo, eventData))
   }, [apiEvent, photosQuery.data])
 
-  const photographerOptions = useMemo(
-    () => [
+  // By ID: two photographers can have the same name
+  const photographerOptions = useMemo(() => {
+    const byId = new Map<string, { label: string; count: number }>()
+    photos.forEach(({ photographerId, photographer: name }) => {
+      if (!photographerId || !name) return
+      const option = byId.get(photographerId)
+      if (option) option.count += 1
+      else byId.set(photographerId, { label: name, count: 1 })
+    })
+    return [
       { label: "All photographers", value: ALL_PHOTOGRAPHERS },
-      ...Array.from(
-        new Set(photos.map((photo) => photo.photographer || "Unknown"))
-      )
-        .sort((a, b) => a.localeCompare(b))
-        .map((name) => ({ label: name, value: name })),
-    ],
-    [photos]
-  )
+      ...Array.from(byId, ([value, option]) => ({ value, ...option })).sort(
+        (a, b) => a.label.localeCompare(b.label)
+      ),
+    ]
+  }, [photos])
 
-  const term = searchTerm.trim().toLowerCase()
+  const term = search.text.trim().toLowerCase()
   const visiblePhotos = photos.filter(
     (photo) =>
-      (!photographer || (photo.photographer || "Unknown") === photographer) &&
+      (photographer === ALL_PHOTOGRAPHERS ||
+        photo.photographerId === photographer) &&
       (!term || matchesPhotoSearch(photo, term))
   )
+  const hasFilters = photographer !== ALL_PHOTOGRAPHERS || search.text !== ""
+  const clearFilters = () => {
+    search.clear()
+    updateFilters(FILTER_DEFAULTS)
+  }
 
-  const goBack = () =>
-    navigate("/admin/events", fromTab ? { state: { tab: fromTab } } : undefined)
+  const goBack = () => navigate(from ?? "/admin/events")
 
   if (eventQuery.isPending) return <AdminEventDetailSkeleton />
 
@@ -201,36 +203,27 @@ export function AdminEventDetail() {
         }
       />
 
-      <div className="container">
+      <div className="container pt-6">
         <FilterBar
-          searchWidth="fixed"
-          filters={
-            <>
-              <ModernDropdown
-                value={photographer}
-                options={photographerOptions}
-                onChange={setPhotographer}
-                variant="pill"
-                label="Photographer"
-                disabled={photos.length === 0}
-              />
-              <ResetFiltersButton
-                disabled={!photographer && !searchTerm}
-                onClick={() => {
-                  setPhotographer(ALL_PHOTOGRAPHERS)
-                  setSearchTerm("")
-                }}
-              />
-            </>
-          }
           search={
             <SearchInput
-              value={searchTerm}
-              onChange={setSearchTerm}
-              placeholder="Search riders, horses, classes, photo ID..."
+              value={search.text}
+              onChange={search.setText}
+              placeholder="Search riders, horses, classes, photo ID"
             />
           }
-          meta={<>Showing {plural(visiblePhotos.length, "photo")}</>}
+          filters={
+            <FilterDropdown
+              label="Photographer"
+              value={photographer}
+              defaultValue={ALL_PHOTOGRAPHERS}
+              options={photographerOptions}
+              onChange={(next) => updateFilters({ photographer: next })}
+              disabled={photos.length === 0}
+            />
+          }
+          count={photosQuery.data && plural(visiblePhotos.length, "photo")}
+          onClear={hasFilters ? clearFilters : undefined}
         />
 
         {photosQuery.isPending ? (
@@ -250,15 +243,16 @@ export function AdminEventDetail() {
               Try again
             </Button>
           </EmptyState>
-        ) : visiblePhotos.length === 0 ? (
+        ) : photos.length === 0 ? (
           <EmptyState
             icon={<ImageOff />}
-            title={photos.length ? "No results found" : "No photos yet"}
-            description={
-              photos.length
-                ? "No photos match the filters."
-                : "No photographer has published photos for this event yet."
-            }
+            title="No photos yet"
+            description="No photographer has published photos for this event yet."
+          />
+        ) : visiblePhotos.length === 0 ? (
+          <NoMatches
+            title="No photos match your filters"
+            onClear={clearFilters}
           />
         ) : (
           <div className={photoGridClass}>

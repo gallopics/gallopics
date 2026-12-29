@@ -4,7 +4,10 @@ import { useQuery } from "@tanstack/react-query"
 import { AlertCircle } from "lucide-react"
 
 import { ALL_FOLDERS, getFolderValue, UNCATEGORISED } from "@/lib/photoFolders"
+import { matchesPhotoSearch } from "@/lib/photoSearch"
+import { plural } from "@/lib/plural"
 import { useDeletePhotosWithUndo } from "@/hooks/useDeletePhotosWithUndo"
+import { useUrlParams, useUrlSearch } from "@/hooks/useUrlParams"
 import { useWorkspacePhotos } from "@/hooks/useWorkspaceData"
 import { useAuth } from "@/context/AuthContext"
 import type { Photo } from "@/context/PhotographerContext"
@@ -18,9 +21,12 @@ import {
   pgEventQueryOptions,
   toWorkspaceEvents,
 } from "@/data/queries/photographer"
+import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ConfirmDialog"
 import { EmptyState } from "@/components/EmptyState"
+import { FilterBar, NoMatches } from "@/components/FilterBar"
 import { PhotoPreviewDialog } from "@/components/PhotoPreviewDialog"
+import { ScopedSearchBar } from "@/components/ScopedSearchBar"
 import { EventDetailsDialog } from "@/pages/pg/components/EventDetailsDialog"
 import { PhotoFolderBar } from "@/pages/pg/components/PhotoFolderBar"
 import { PhotoDetailsSheet } from "@/pages/pg/photo-details/PhotoDetailsSheet"
@@ -38,7 +44,7 @@ import {
   ALL_CHIP,
   buildChips,
   buildSearchOptions,
-  matchesPhotoSearch,
+  matchesChip,
   UPLOAD_STATUSES,
 } from "./photoFilters"
 import { emptyGridText, PhotoGrid } from "./PhotoGrid"
@@ -46,8 +52,13 @@ import { SelectionBar } from "./SelectionBar"
 
 const NO_FOLDERS: ApiPhotoFolder[] = []
 const NO_CLASS_DAYS: ClassDay[] = []
+const URL_DEFAULTS = {
+  tab: "uploads",
+  folder: ALL_FOLDERS,
+  filter: ALL_CHIP,
+}
 
-/** The studio's view of one event: its uploads, by folder, with tag filters */
+/** The studio's view of one event: its uploads, by folder, tag and search */
 export function EventDetail() {
   const { eventId } = useParams<{ eventId: string }>()
   const navigate = useNavigate()
@@ -67,7 +78,7 @@ export function EventDetail() {
   })
   const isLoadingPhotos = isPhotographer && isPhotosPending
   // The photographer's own folders in this event (private)
-  const { data: folders = NO_FOLDERS } = useQuery({
+  const { data: folders = NO_FOLDERS, isLoading: isLoadingFolders } = useQuery({
     ...foldersQueryOptions(eventId ?? ""),
     enabled: isPhotographer && !!eventId,
   })
@@ -112,95 +123,123 @@ export function EventDetail() {
     (photo) => photo.status === "uploadedUnpublished"
   ).length
 
-  const [activeFolder, setActiveFolder] = useState<string>(ALL_FOLDERS)
-  const [activeChip, setActiveChip] = useState(ALL_CHIP)
-  const [searchTerm, setSearchTerm] = useState("")
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [
+    { tab: activeTab, folder: activeFolder, filter: activeChip },
+    updateUrl,
+  ] = useUrlParams(URL_DEFAULTS)
+  const search = useUrlSearch()
+  const [pickedIds, setPickedIds] = useState<Set<string>>(new Set())
   const [isPanelOpen, setIsPanelOpen] = useState(false)
   const [activePanelTab, setActivePanelTab] = useState<"tags" | "price">("tags")
-  // The photo a card's edit button opened; unset, the panel edits the
-  // selection. Kept after closing, so the slide-out still shows it.
-  const [editedIds, setEditedIds] = useState<Set<string>>()
-  const panelIds = editedIds ?? selectedIds
+  // What the panel edits: the selection when it opened, or one card's photo.
+  // Kept after closing, so the slide-out still shows it.
+  const [panelIds, setPanelIds] = useState<Set<string>>(new Set())
   // The photos to delete: the selection or one card. Kept after closing, so
   // the dialog's title doesn't change while it fades out.
   const [deleteIds, setDeleteIds] = useState<Set<string>>(new Set())
   const [isDeleteOpen, setIsDeleteOpen] = useState(false)
   const [previewSrc, setPreviewSrc] = useState<string>()
   const [showInfoModal, setShowInfoModal] = useState(false)
-  const [activeTab, setActiveTab] = useState<EventTab>("uploads")
   // "Choose the class…": the top Upload button was pressed
   const [showClassHint, setShowClassHint] = useState(false)
-  const tab: EventTab = showClassesTab ? activeTab : "uploads"
+  const tab: EventTab =
+    showClassesTab && activeTab === "classes" ? "classes" : "uploads"
 
   const uploadPhotos = useMemo(
     () => eventPhotos.filter((p) => UPLOAD_STATUSES.includes(p.status)),
     [eventPhotos]
   )
-  // A folder deleted elsewhere (e.g. another tab) falls back to All
+  // A folder deleted elsewhere (e.g. another tab) falls back to All. Not while
+  // the folders load: photos outside the folder could be selected until then.
   const currentFolder =
+    isLoadingFolders ||
     [ALL_FOLDERS, UNCATEGORISED].includes(activeFolder) ||
     folders.some((folder) => folder.id === activeFolder)
       ? activeFolder
       : ALL_FOLDERS
-  // Photos in the Uploads tab: all of them or one folder, then the search
-  const folderPhotos = useMemo(() => {
-    let photos =
+  const folderPhotos = useMemo(
+    () =>
       currentFolder === ALL_FOLDERS
         ? uploadPhotos
-        : uploadPhotos.filter((p) => getFolderValue(p) === currentFolder)
-    const term = searchTerm.toLowerCase().trim()
-    if (term) photos = photos.filter((p) => matchesPhotoSearch(p, term))
-    return photos
-  }, [currentFolder, searchTerm, uploadPhotos])
-  const chips = useMemo(() => buildChips(folderPhotos), [folderPhotos])
-  const searchOptions = useMemo(
-    () => buildSearchOptions(eventPhotos),
-    [eventPhotos]
+        : uploadPhotos.filter((p) => getFolderValue(p) === currentFolder),
+    [currentFolder, uploadPhotos]
   )
-  const displayedPhotos = useMemo(() => {
-    const chip = chips.find((c) => c.id === activeChip)
-    return chip ? folderPhotos.filter(chip.matches) : folderPhotos
-  }, [folderPhotos, activeChip, chips])
+  const searchOptions = useMemo(
+    () =>
+      buildSearchOptions(
+        folderPhotos.filter((p) => matchesChip(p, activeChip))
+      ),
+    [activeChip, folderPhotos]
+  )
+  // The chips count what the search leaves
+  const foundPhotos = useMemo(() => {
+    const term = search.text.trim().toLowerCase()
+    return term
+      ? folderPhotos.filter((p) => matchesPhotoSearch(p, term))
+      : folderPhotos
+  }, [folderPhotos, search.text])
+  const chips = useMemo(
+    () => buildChips(foundPhotos, activeChip),
+    [activeChip, foundPhotos]
+  )
+  // Only useful when photos have tags; stays when a search finds nothing
+  const showSidebar = useMemo(
+    () => buildChips(uploadPhotos, ALL_CHIP).length > 1,
+    [uploadPhotos]
+  )
+  const displayedPhotos = useMemo(
+    () => foundPhotos.filter((p) => matchesChip(p, activeChip)),
+    [activeChip, foundPhotos]
+  )
+  // Only photos on screen count as selected. An edit, a move or an undone
+  // delete can put a picked photo outside the filters, where it would be
+  // edited or deleted unseen.
+  const selectedIds = useMemo(
+    () =>
+      new Set(
+        displayedPhotos.filter((p) => pickedIds.has(p.id)).map((p) => p.id)
+      ),
+    [displayedPhotos, pickedIds]
+  )
+  const hasFilters = activeChip !== ALL_CHIP || search.text !== ""
 
   const handleFolderChange = (folder: string) => {
-    if (folder === currentFolder) return
-    setActiveFolder(folder)
-    setActiveChip(ALL_CHIP)
-    setSelectedIds(new Set())
+    if (folder === activeFolder) return
+    updateUrl({ folder, filter: ALL_CHIP })
+    setPickedIds(new Set())
     setIsPanelOpen(false)
   }
 
-  // The search and the chips hide photos too: a selection made before them
-  // would be edited or deleted unseen, so it's cleared like on a folder change
+  // A new filter starts a new selection, like a folder change
   const handleSearchChange = (term: string) => {
-    if (term === searchTerm) return
-    setSearchTerm(term)
-    setSelectedIds(new Set())
+    // Escape in the empty search reports a change too
+    if (term === search.text) return
+    search.setText(term)
+    setPickedIds(new Set())
   }
-  const handleChipChange = (chipId: string) => {
-    setActiveChip(chipId)
-    setSelectedIds(new Set())
+  const handleChipChange = (filter: string) => {
+    updateUrl({ filter })
+    setPickedIds(new Set())
+  }
+  const clearFilters = () => {
+    search.clear()
+    updateUrl({ filter: ALL_CHIP })
+    setPickedIds(new Set())
   }
 
   // A plain click selects only this photo (or clears it); Shift/Ctrl/Cmd adds or
   // removes it, and so does any click while something is selected (PhotoGrid)
   const handleToggleSelect = (photo: Photo, multiSelect: boolean) => {
-    setSelectedIds((prev) => {
-      if (!multiSelect)
-        return prev.has(photo.id) && prev.size === 1
-          ? new Set()
-          : new Set([photo.id])
-      const next = new Set(prev)
-      if (next.has(photo.id)) next.delete(photo.id)
-      else next.add(photo.id)
-      return next
-    })
+    const next = new Set(multiSelect ? selectedIds : [])
+    if (selectedIds.has(photo.id) && (multiSelect || selectedIds.size === 1))
+      next.delete(photo.id)
+    else next.add(photo.id)
+    setPickedIds(next)
   }
 
   /** Edit one photo from its card, without touching the selection */
   const openEditor = (photo: Photo, tab: "tags" | "price") => {
-    setEditedIds(new Set([photo.id]))
+    setPanelIds(new Set([photo.id]))
     setActivePanelTab(tab)
     setIsPanelOpen(true)
   }
@@ -214,12 +253,12 @@ export function EventDetail() {
   const deletePhotos = (ids: Set<string>) => {
     const previousSelection = selectedIds
     setIsPanelOpen(false)
-    setSelectedIds((prev) => new Set([...prev].filter((id) => !ids.has(id))))
+    setPickedIds((prev) => new Set([...prev].filter((id) => !ids.has(id))))
     // Undo puts them back and restores the selection; the API delete waits for the toast
     deletePhotosWithUndo(
       eventPhotos.filter((p) => ids.has(p.id)),
       `${ids.size} photo${ids.size > 1 ? "s" : ""} deleted`,
-      () => setSelectedIds(previousSelection)
+      () => setPickedIds(previousSelection)
     )
   }
 
@@ -240,8 +279,6 @@ export function EventDetail() {
       />
     )
 
-  const showFilters = chips.length > 1 || !!searchTerm
-
   /** The upload page; a class's params tag the upload with that class */
   const openUpload = (classParams?: Record<string, string>) => {
     const params = new URLSearchParams({
@@ -255,7 +292,7 @@ export function EventDetail() {
   const handleUpload = () => {
     // Photos are matched to riders and horses only within a class: pick one
     if (showClassesTab) {
-      setActiveTab("classes")
+      updateUrl({ tab: "classes" })
       setShowClassHint(true)
     }
     // No schedule: upload without a class
@@ -263,7 +300,7 @@ export function EventDetail() {
   }
 
   const handleTabChange = (next: EventTab) => {
-    setActiveTab(next)
+    updateUrl({ tab: next })
     setShowClassHint(false)
   }
 
@@ -310,7 +347,7 @@ export function EventDetail() {
             />
           )}
           <div className="flex items-start gap-8 max-md:flex-col max-md:items-stretch max-md:gap-0">
-            {showFilters && (
+            {showSidebar && (
               <FilterSidebar
                 chips={chips}
                 activeChip={activeChip}
@@ -318,45 +355,77 @@ export function EventDetail() {
               />
             )}
             <div className="min-w-0 flex-1">
-              <SelectionBar
-                showSearch={showFilters}
-                searchOptions={searchOptions}
-                searchTerm={searchTerm}
-                onSearchChange={handleSearchChange}
-                selectedCount={selectedIds.size}
-                shownCount={displayedPhotos.length}
-                onEdit={() => {
-                  setEditedIds(undefined)
-                  setActivePanelTab("tags")
-                  setIsPanelOpen(true)
-                }}
-                onDelete={() => askDelete(selectedIds)}
-                onClear={() => {
-                  setSelectedIds(new Set())
-                  setIsPanelOpen(false)
-                }}
-                onSelectAll={() =>
-                  setSelectedIds(
-                    (prev) =>
-                      new Set([...prev, ...displayedPhotos.map((p) => p.id)])
-                  )
-                }
-              />
-              <PhotoGrid
-                event={event}
-                photos={displayedPhotos}
-                isLoading={isLoadingPhotos}
-                emptyText={emptyGridText(
-                  searchTerm,
-                  currentFolder,
-                  canUploadPhotos
-                )}
-                selectedIds={selectedIds}
-                onToggleSelect={handleToggleSelect}
-                onEdit={openEditor}
-                onDelete={(photo) => askDelete(new Set([photo.id]))}
-                onPreview={setPreviewSrc}
-              />
+              {(isLoadingPhotos || uploadPhotos.length > 0) && (
+                <FilterBar
+                  search={
+                    <ScopedSearchBar
+                      placeholder="Search riders, horses, photo ID"
+                      options={searchOptions}
+                      value={search.text}
+                      onChange={handleSearchChange}
+                    />
+                  }
+                  count={
+                    isLoadingPhotos
+                      ? undefined
+                      : plural(displayedPhotos.length, "photo")
+                  }
+                  onClear={hasFilters ? clearFilters : undefined}
+                  actions={
+                    displayedPhotos.length > 0 && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="max-md:h-11"
+                        onClick={() =>
+                          setPickedIds(
+                            new Set(displayedPhotos.map((p) => p.id))
+                          )
+                        }
+                      >
+                        Select all
+                      </Button>
+                    )
+                  }
+                  summary={
+                    selectedIds.size > 0 ? (
+                      <SelectionBar
+                        selectedCount={selectedIds.size}
+                        onEdit={() => {
+                          setPanelIds(selectedIds)
+                          setActivePanelTab("tags")
+                          setIsPanelOpen(true)
+                        }}
+                        onDelete={() => askDelete(selectedIds)}
+                        onClear={() => {
+                          setPickedIds(new Set())
+                          setIsPanelOpen(false)
+                        }}
+                      />
+                    ) : undefined
+                  }
+                />
+              )}
+              {!isLoadingPhotos &&
+              hasFilters &&
+              displayedPhotos.length === 0 ? (
+                <NoMatches
+                  title="No photos match your filters"
+                  onClear={clearFilters}
+                />
+              ) : (
+                <PhotoGrid
+                  event={event}
+                  photos={displayedPhotos}
+                  isLoading={isLoadingPhotos}
+                  emptyText={emptyGridText(currentFolder, canUploadPhotos)}
+                  selectedIds={selectedIds}
+                  onToggleSelect={handleToggleSelect}
+                  onEdit={openEditor}
+                  onDelete={(photo) => askDelete(new Set([photo.id]))}
+                  onPreview={setPreviewSrc}
+                />
+              )}
             </div>
           </div>
         </div>
@@ -372,7 +441,7 @@ export function EventDetail() {
         onDelete={() => deletePhotos(panelIds)}
         // Moved photos may have left the folder on screen: unselect them
         onMoved={() =>
-          setSelectedIds(
+          setPickedIds(
             (prev) => new Set([...prev].filter((id) => !panelIds.has(id)))
           )
         }

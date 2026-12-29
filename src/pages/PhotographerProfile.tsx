@@ -39,7 +39,6 @@ import {
 import type { Photo } from "@/types"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Breadcrumbs, BreadcrumbsSkeleton } from "@/components/Breadcrumbs"
 import type { BreadcrumbItem } from "@/components/Breadcrumbs"
 import { DotList } from "@/components/DotList"
@@ -50,6 +49,7 @@ import { ActionCluster, ActionSeparator } from "@/components/HeaderActions"
 import { Highlights } from "@/components/Highlights"
 import { ManageHighlightsModal } from "@/components/ManageHighlightsModal"
 import { MasonryGrid } from "@/components/MasonryGrid"
+import { PageTabs } from "@/components/PageTabs"
 import { PhotoCard } from "@/components/PhotoCard"
 import { TitleHeader } from "@/components/TitleHeader"
 
@@ -510,28 +510,18 @@ export function PhotographerProfile() {
       {isOwner && (
         <div className="border-b bg-card">
           <div className="container">
-            <Tabs
-              value={activeTab}
-              onValueChange={(value) =>
-                setActiveTab(value === "photos" ? "photos" : "highlights")
-              }
-            >
-              <TabsList variant="line" className="gap-0 border-b-0">
-                {[
-                  ["highlights", "Highlights"],
-                  ["photos", "Photos"],
-                ].map(([value, label]) => (
-                  <TabsTrigger
-                    key={value}
-                    value={value}
-                    // old .tab-btn: 14px/21px, 14px top + 16px bottom (incl. 2px border), overlaps the row border
-                    className="-mb-px group-data-[variant=line]/tabs-list:px-6 group-data-[variant=line]/tabs-list:pt-3.5 group-data-[variant=line]/tabs-list:pb-4 group-data-[variant=line]/tabs-list:text-sm group-data-[variant=line]/tabs-list:leading-normal group-data-[variant=line]/tabs-list:font-semibold"
-                  >
-                    {label}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </Tabs>
+            {/* The underline covers the row's border */}
+            <div className="-mb-px">
+              <PageTabs
+                className="border-b-0"
+                tabs={[
+                  { id: "highlights", label: "Highlights" },
+                  { id: "photos", label: "Photos" },
+                ]}
+                activeTab={activeTab}
+                onChange={setActiveTab}
+              />
+            </div>
           </div>
         </div>
       )}
@@ -756,11 +746,9 @@ function PhotographerProfileSkeleton({
 
         {showTabs && (
           <div aria-hidden="true" className="border-b bg-card">
-            <div className="container flex text-sm leading-normal">
-              <div className="-mb-px px-6 pt-3.5 pb-4">
+            <div className="container">
+              <div className="flex h-12 items-center gap-7 px-1 text-[0.9375rem] max-md:gap-5">
                 <Skeleton className={cn(bar, "w-18")} />
-              </div>
-              <div className="-mb-px px-6 pt-3.5 pb-4">
                 <Skeleton className={cn(bar, "w-12")} />
               </div>
             </div>

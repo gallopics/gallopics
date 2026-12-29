@@ -1,21 +1,23 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
-import {
-  Link,
-  useLocation,
-  useNavigate,
-  useParams,
-  useSearchParams,
-} from "react-router"
+import { useCallback, useMemo } from "react"
+import { Link, useLocation, useNavigate, useParams } from "react-router"
 import {
   useInfiniteQuery,
   useQuery,
   type InfiniteData,
 } from "@tanstack/react-query"
-import { CalendarDays, CircleAlert, Clock, MapPin } from "lucide-react"
+import {
+  CalendarDays,
+  CircleAlert,
+  Clock,
+  ImageOff,
+  MapPin,
+} from "lucide-react"
 
+import { ALL_CLASSES, getClassOptions } from "@/lib/classOptions"
 import { formatDate, toDate } from "@/lib/dates"
 import { plural } from "@/lib/plural"
 import { cn } from "@/lib/utils"
+import { useUrlParams, useUrlSearch } from "@/hooks/useUrlParams"
 import { useWorkspaceEvents } from "@/hooks/useWorkspaceData"
 import { useAuth } from "@/context/AuthContext"
 import {
@@ -42,21 +44,23 @@ import { Spinner } from "@/components/ui/spinner"
 import { Breadcrumbs, BreadcrumbsSkeleton } from "@/components/Breadcrumbs"
 import { DotList } from "@/components/DotList"
 import { EmptyState } from "@/components/EmptyState"
-import { FilterBar, ResetFiltersButton } from "@/components/FilterBar"
+import { FilterBar, FilterDropdown, NoMatches } from "@/components/FilterBar"
 import { Footer } from "@/components/Footer"
 import { Header } from "@/components/Header"
 import { ActionCluster, ActionSeparator } from "@/components/HeaderActions"
 import { InfoChip } from "@/components/InfoChip"
-import { ModernDropdown } from "@/components/ModernDropdown"
 import { PageState } from "@/components/PageState"
 import { PageTabs } from "@/components/PageTabs"
 import { PhotoCard, PhotoCardSkeleton } from "@/components/PhotoCard"
+import { RetryNote } from "@/components/RetryNote"
 import { ScopedSearchBar } from "@/components/ScopedSearchBar"
 import { TitleHeader } from "@/components/TitleHeader"
 
 // develop: plain grid instead of masonry (Safari fix)
 const photoGridClass =
   "grid w-full grid-cols-[repeat(auto-fill,minmax(220px,300px))] items-start justify-center gap-4 pb-8"
+
+const URL_DEFAULTS = { tab: "uploads", class: ALL_CLASSES }
 
 export function EventProfile() {
   const { eventId } = useParams()
@@ -71,26 +75,12 @@ export function EventProfile() {
     typeof location.state.from === "string"
       ? location.state.from
       : "/"
-  const fromTab =
-    typeof location.state === "object" &&
-    location.state !== null &&
-    "fromTab" in location.state &&
-    typeof location.state.fromTab === "string"
-      ? location.state.fromTab
-      : undefined
-  const initialEventTab =
-    typeof location.state === "object" &&
-    location.state !== null &&
-    "eventTab" in location.state &&
-    location.state.eventTab === "classes"
-      ? "classes"
-      : "uploads"
   const workspaceEvent = eventId
     ? workspaceEvents.find((event) => event.id === eventId)
     : undefined
   const canManagePhotos = isPhotographer && workspaceEvent?.isRegistered
   const navigateBackToEvents = () => {
-    navigate(fromPath, fromTab ? { state: { tab: fromTab } } : undefined)
+    navigate(fromPath)
   }
 
   const eventQuery = useQuery({
@@ -98,7 +88,7 @@ export function EventProfile() {
     enabled: !!eventId,
   })
   const apiEvent = eventQuery.data
-  // Optional: without a schedule the event gets a placeholder one
+  // Optional: without a schedule there is no Classes tab
   const scheduleQuery = useQuery({
     ...eventScheduleQueryOptions(apiEvent?.id ?? ""),
     enabled: !!apiEvent,
@@ -122,29 +112,12 @@ export function EventProfile() {
     eventQuery.error instanceof ApiError &&
     (eventQuery.error.status === 404 || eventQuery.error.status === 422)
 
-  const [searchParams, setSearchParams] = useSearchParams()
-  const searchQuery = searchParams.get("q") ?? ""
-  const setSearchQuery = (value: string) => {
-    setSearchParams(
-      (params) => {
-        if (value.trim()) params.set("q", value)
-        else params.delete("q")
-        return params
-      },
-      { replace: true }
-    )
-  }
-  const [eventClass, setEventClass] = useState("All")
-  const [activeEventTab, setActiveEventTab] = useState<"uploads" | "classes">(
-    initialEventTab
-  )
+  const [{ tab, class: eventClass }, updateUrl] = useUrlParams(URL_DEFAULTS)
+  const search = useUrlSearch()
+  // The photo page's link back here: same filters, same way back to the events
   const eventReturnState = useMemo(
-    () => ({
-      from: fromPath,
-      fromTab,
-      eventTab: activeEventTab,
-    }),
-    [activeEventTab, fromPath, fromTab]
+    () => ({ from: fromPath, eventSearch: location.search }),
+    [fromPath, location.search]
   )
 
   const toPublicPhotos = useCallback(
@@ -170,23 +143,20 @@ export function EventProfile() {
     },
     [eventDetail]
   )
-  // The search asks the server, so it runs once typing pauses
-  const [debouncedSearch, setDebouncedSearch] = useState(searchQuery)
-  useEffect(() => {
-    const timer = window.setTimeout(() => setDebouncedSearch(searchQuery), 250)
-    return () => window.clearTimeout(timer)
-  }, [searchQuery])
   const photoFilters = useMemo(
     () => ({
-      className: eventClass === "All" ? undefined : eventClass,
-      q: debouncedSearch.trim() ? debouncedSearch : undefined,
+      className: eventClass || undefined,
+      q: search.query || undefined,
     }),
-    [eventClass, debouncedSearch]
+    [eventClass, search.query]
   )
 
   const selectPublicPhotos = useCallback(
-    (data: InfiniteData<PaginatedResponse<ApiPhoto>>) =>
-      toPublicPhotos(data.pages.flatMap((page) => page.items)),
+    (data: InfiniteData<PaginatedResponse<ApiPhoto>>) => ({
+      photos: toPublicPhotos(data.pages.flatMap((page) => page.items)),
+      // Every photo that matches the filters, not just the loaded ones
+      total: data.pages[0].total,
+    }),
     [toPublicPhotos]
   )
   const publicPhotosQuery = useInfiniteQuery({
@@ -194,10 +164,7 @@ export function EventProfile() {
     enabled: !!eventDetail,
     select: selectPublicPhotos,
   })
-  const photos = useMemo(
-    () => publicPhotosQuery.data ?? [],
-    [publicPhotosQuery.data]
-  )
+  const publicPhotos = publicPhotosQuery.data
   const loading = !!eventDetail && publicPhotosQuery.isPending
   const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } =
     publicPhotosQuery
@@ -213,7 +180,11 @@ export function EventProfile() {
   })
   const summary = summaryQuery.data
 
-  const isResetDisabled = eventClass === "All" && searchQuery === ""
+  const hasFilters = eventClass !== ALL_CLASSES || search.text !== ""
+  const clearFilters = () => {
+    search.clear()
+    updateUrl({ class: ALL_CLASSES })
+  }
 
   const allEventClasses = useMemo(() => {
     if (!eventDetail) return []
@@ -241,19 +212,11 @@ export function EventProfile() {
   }, [eventDetail])
 
   const classOptions = useMemo(
-    () => [
-      { label: "All Classes", value: "All" },
-      ...[...(summary?.classes ?? [])]
-        .sort((a, b) =>
-          a.name.localeCompare(b.name, undefined, { numeric: true })
-        )
-        .map(({ name, count }) => ({
-          label: `${name} (${count})`,
-          value: name,
-        })),
-    ],
-    [summary]
+    () => getClassOptions(summary?.classes ?? [], eventClass),
+    [eventClass, summary]
   )
+  // Hidden once it's clear that there is no class to pick
+  const showClassFilter = !summary || classOptions.length > 1
 
   const combinedOptions = useMemo(
     () => [
@@ -298,6 +261,8 @@ export function EventProfile() {
     )
 
   const { meeting } = eventDetail
+  const hasClasses = allEventClasses.length > 0
+  const activeTab = hasClasses && tab === "classes" ? "classes" : "uploads"
 
   // Event dates are calendar days ("2026-10-11"), compared with today's date
   const today = new Date()
@@ -396,56 +361,46 @@ export function EventProfile() {
           <PageTabs
             tabs={[
               { id: "uploads", label: "Uploads" },
-              { id: "classes", label: "Classes" },
+              ...(hasClasses
+                ? [{ id: "classes" as const, label: "Classes" }]
+                : []),
             ]}
-            activeTab={activeEventTab}
-            onChange={(tabId) =>
-              setActiveEventTab(tabId === "classes" ? "classes" : "uploads")
-            }
+            activeTab={activeTab}
+            onChange={(next) => updateUrl({ tab: next })}
           />
 
-          {activeEventTab === "uploads" ? (
-            <div>
+          {activeTab === "uploads" ? (
+            <div className="pt-6">
               <FilterBar
-                searchWidth="compact"
-                filters={
-                  <>
-                    <ModernDropdown
-                      value={eventClass}
-                      options={classOptions}
-                      onChange={setEventClass}
-                      label="Class"
-                      placeholder="Class"
-                      variant="pill"
-                      className="h-auto! min-h-10 w-85 max-w-[calc(100vw-100px)] py-2 [&_[data-slot=select-value]]:min-w-0"
-                      contentClassName="w-120 max-w-[calc(100vw-32px)]"
-                      wrapLabels
-                    />
-                    <ResetFiltersButton
-                      disabled={isResetDisabled}
-                      onClick={() => {
-                        setEventClass("All")
-                        setSearchQuery("")
-                      }}
-                    />
-                  </>
-                }
                 search={
                   <ScopedSearchBar
-                    placeholder="Search by riders or horses..."
+                    placeholder="Search riders or horses"
                     options={combinedOptions}
-                    currentValue={searchQuery}
-                    onSelect={(val) => setSearchQuery(val)}
-                    onSearchChange={(val) => setSearchQuery(val)}
-                    variant="v2"
+                    value={search.text}
+                    onChange={search.setText}
                   />
                 }
-                meta={
-                  summaryQuery.isError && (
-                    <RetryNote
-                      message="Filters didn't load."
-                      onRetry={() => void summaryQuery.refetch()}
+                filters={
+                  showClassFilter && (
+                    <FilterDropdown
+                      label="Class"
+                      value={eventClass}
+                      defaultValue={ALL_CLASSES}
+                      options={classOptions}
+                      onChange={(next) => updateUrl({ class: next })}
                     />
+                  )
+                }
+                count={publicPhotos && plural(publicPhotos.total, "photo")}
+                onClear={hasFilters ? clearFilters : undefined}
+                actions={
+                  summaryQuery.isError && (
+                    <span className="text-[0.8125rem] text-muted-foreground">
+                      <RetryNote
+                        message="Filters didn't load."
+                        onRetry={() => void summaryQuery.refetch()}
+                      />
+                    </span>
                   )
                 }
               />
@@ -457,7 +412,7 @@ export function EventProfile() {
                     <PhotoCardSkeleton key={`event-skeleton-${index}`} />
                   ))}
                 </div>
-              ) : publicPhotosQuery.isError && !publicPhotosQuery.data ? (
+              ) : !publicPhotos ? (
                 <EmptyState
                   icon={<CircleAlert />}
                   title="Photos couldn't be loaded"
@@ -472,9 +427,18 @@ export function EventProfile() {
                     Try again
                   </Button>
                 </EmptyState>
+              ) : publicPhotos.photos.length === 0 ? (
+                hasFilters ? (
+                  <NoMatches
+                    title="No photos match your filters"
+                    onClear={clearFilters}
+                  />
+                ) : (
+                  <EmptyState icon={<ImageOff />} title="No photos yet" />
+                )
               ) : (
                 <EventPhotoGrid
-                  photos={photos}
+                  photos={publicPhotos.photos}
                   eventId={meeting.id}
                   eventReturnState={eventReturnState}
                   // Only between fetches: see observeEnd in EventPhotoGrid
@@ -494,7 +458,8 @@ export function EventProfile() {
                   Classes
                 </h2>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  {allEventClasses.length} classes scheduled for this event
+                  {plural(allEventClasses.length, "class", "classes")} scheduled
+                  for this event
                 </p>
               </div>
 
@@ -519,10 +484,12 @@ export function EventProfile() {
                         <button
                           key={competition.classSectionId}
                           type="button"
-                          onClick={() => {
-                            setEventClass(competition.name)
-                            setActiveEventTab("uploads")
-                          }}
+                          onClick={() =>
+                            updateUrl({
+                              class: competition.name,
+                              tab: "uploads",
+                            })
+                          }
                           className={cn(
                             "grid min-h-11.5 w-full cursor-pointer grid-cols-[72px_minmax(0,1fr)_minmax(120px,auto)] items-center gap-3 rounded-lg border bg-card px-3 py-2.5 text-left text-foreground transition-[border-color,background-color,box-shadow] duration-150 hover:border-primary/30 hover:bg-primary/8 max-[900px]:grid-cols-[66px_minmax(0,1fr)]",
                             eventClass === competition.name &&
@@ -568,7 +535,7 @@ function EventPhotoGrid({
 }: {
   photos: Photo[]
   eventId: string
-  eventReturnState: { from: string; fromTab?: string; eventTab: string }
+  eventReturnState: { from: string; eventSearch: string }
   canLoadMore: boolean
   isLoadingMore: boolean
   loadMoreFailed: boolean
@@ -616,24 +583,6 @@ function EventPhotoGrid({
         </div>
       )}
     </>
-  )
-}
-
-/** A short failure message with a "Try again" link */
-function RetryNote({
-  message,
-  onRetry,
-}: {
-  message: string
-  onRetry: () => void
-}) {
-  return (
-    <span className="inline-flex items-center gap-1">
-      {message}
-      <Button variant="link" size="xs" className="px-0" onClick={onRetry}>
-        Try again
-      </Button>
-    </span>
   )
 }
 
@@ -688,26 +637,21 @@ function EventProfileSkeleton() {
         <section className="min-h-100 pt-6 pb-16">
           <div aria-hidden="true" className="container">
             {/* Uploads / Classes tabs */}
-            <div className="flex gap-6 border-b text-base">
-              <div className="px-1 py-3">
-                <Skeleton className={cn(bar, "w-16")} />
-              </div>
-              <div className="px-1 py-3">
-                <Skeleton className={cn(bar, "w-16")} />
-              </div>
+            <div className="flex h-12 items-center gap-7 border-b px-1 text-[0.9375rem] max-md:gap-5">
+              <Skeleton className={cn(bar, "w-14")} />
+              <Skeleton className={cn(bar, "w-14")} />
             </div>
 
-            <FilterBar
-              filters={
-                <>
-                  <Skeleton className="h-10 w-32 rounded-full bg-border" />
-                  <Skeleton className="size-10 rounded-full bg-border max-md:mr-4" />
-                </>
-              }
-              search={
-                <Skeleton className="h-10 w-full rounded-full bg-border" />
-              }
-            />
+            <div className="pt-6">
+              <FilterBar
+                search={
+                  <Skeleton className="h-10 w-full rounded-full bg-border max-md:h-11" />
+                }
+                filters={
+                  <Skeleton className="h-10 w-32 rounded-full bg-border max-md:h-11" />
+                }
+              />
+            </div>
 
             <div className={photoGridClass}>
               {Array.from({ length: 12 }).map((_, index) => (

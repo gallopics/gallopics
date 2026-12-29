@@ -84,6 +84,8 @@ function MainCard({
         <ModernSearchBar
           theme="light"
           heroMode
+          query={search.query ?? ""}
+          onSearchChange={(value) => search.onSearchChange?.(value)}
           isMobileTrigger
           mobilePlaceholder="Search events"
           desktopPlaceholder="Search events, riders, horses, photographers..."
@@ -91,7 +93,7 @@ function MainCard({
           eventSearchIndex={search.eventSearchIndex}
           eventMatches={search.eventMatches}
           isSearching={search.isSearching}
-          onSearchChange={search.onSearchChange}
+          searchFailed={search.searchFailed}
         />
       </div>
     </div>
